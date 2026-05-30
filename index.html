@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Bass Sight Reader</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;
+  --surf:#161b22;
+  --surf2:#21262d;
+  --border:#30363d;
+  --text:#f0f6fc;
+  --muted:#8b949e;
+  --accent:#58a6ff;
+  --aglow:rgba(88,166,255,0.25);
+  --c1:#da3633;--c1d:#3d1a17;
+  --c2:#e3b341;--c2d:#3a2c00;
+  --c3:#3fb950;--c3d:#1a3a1c;
+}
+html,body{height:100%;overflow-x:hidden}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+  display:flex;flex-direction:column;align-items:center;
+  user-select:none;
+}
+h1{font-size:2rem;font-weight:800;margin:1.5rem 0 .2rem;letter-spacing:-.5px}
+.subtitle{color:var(--muted);font-size:.9rem;margin-bottom:1rem}
+.sec-lbl{
+  font-size:.7rem;text-transform:uppercase;letter-spacing:1.5px;
+  color:var(--muted);margin:1.1rem 0 .45rem
+}
+.pill-row{display:flex;gap:.4rem;flex-wrap:wrap}
+.pill{
+  padding:.4rem 1.1rem;border-radius:20px;border:1px solid var(--border);
+  background:var(--surf2);cursor:pointer;font-size:.95rem;color:var(--text);
+  transition:all .15s
+}
+.pill:hover{border-color:var(--accent)}
+.pill.sel{background:var(--accent);border-color:var(--accent);color:#0d1117;font-weight:600}
+.btn{
+  padding:.38rem .9rem;border-radius:20px;border:1px solid var(--border);
+  background:var(--surf2);color:var(--text);font-size:.9rem;
+  cursor:pointer;transition:all .15s
+}
+.btn:hover{border-color:var(--accent)}
+.btn.active{background:var(--accent);border-color:var(--accent);color:#0d1117;font-weight:600}
+.btn.danger{border-color:var(--c1);color:var(--c1)}
+.btn.danger:hover{background:var(--c1);color:#fff}
+input[type=range]{
+  -webkit-appearance:none;height:4px;border-radius:2px;
+  background:var(--border);outline:none;cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;
+  border-radius:50%;background:var(--accent);cursor:pointer
+}
+
+/* ── Home ──────────────────────────────────────────────────────────── */
+#screen-home{width:100%;max-width:600px;padding:0 1.5rem 3rem}
+.level-display{
+  display:flex;flex-direction:column;align-items:center;
+  background:var(--surf);border:1px solid var(--border);
+  border-radius:10px;padding:1.25rem 1rem .9rem;
+  margin:.5rem 0 1rem;
+}
+.level-sup{font-size:.7rem;text-transform:uppercase;letter-spacing:2px;color:var(--muted);margin-bottom:.15rem}
+.level-num{font-size:5rem;font-weight:900;line-height:1;color:var(--accent)}
+.level-desc-txt{color:var(--muted);font-size:.85rem;margin-top:.35rem;text-align:center}
+.streak-area{display:flex;align-items:center;justify-content:center;gap:.4rem;margin:.2rem 0 .5rem}
+.sdot{
+  width:10px;height:10px;border-radius:50%;
+  background:var(--surf2);border:1px solid var(--border);display:inline-block
+}
+.sdot-green{background:var(--c3);border-color:var(--c3)}
+.sdot-red{background:var(--c1);border-color:var(--c1)}
+.streak-txt{font-size:.78rem;color:var(--muted);margin-left:.15rem}
+.bpm-ctrl-row{display:flex;align-items:center;gap:.4rem}
+.bpm-val{min-width:3rem;text-align:center;font-weight:700;font-size:1.2rem}
+.slider-row{display:flex;align-items:center;gap:.6rem}
+.slider-row input{flex:1}
+.slider-end{font-size:.75rem;color:var(--muted)}
+.slider-val{font-weight:700;min-width:1.75rem;text-align:right}
+.btn-big{
+  display:block;width:100%;max-width:320px;
+  margin:1.5rem auto;padding:.85rem;
+  background:var(--accent);color:#0d1117;
+  font-size:1.3rem;font-weight:700;border:none;
+  border-radius:10px;cursor:pointer;letter-spacing:.5px
+}
+.btn-big:hover{opacity:.85}
+.prog-chart{
+  display:grid;grid-template-columns:repeat(20,1fr);
+  gap:3px;width:100%;margin:.5rem 0
+}
+.prog-cell{
+  aspect-ratio:1;border-radius:2px;
+  background:var(--surf2)
+}
+.io-row{display:flex;gap:.5rem;justify-content:center;margin-top:.75rem}
+
+/* ── Exercise ──────────────────────────────────────────────────────── */
+#screen-exercise{width:100%;max-width:1100px;padding:0 1rem 2rem}
+.ex-title{
+  font-size:.95rem;color:var(--muted);text-align:center;
+  margin:.75rem 0 .5rem
+}
+#notation-canvas{
+  display:block;width:100%;border-radius:8px;
+  background:var(--surf);border:1px solid var(--border)
+}
+#chord-strip{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  width:100%;height:44px;margin-top:.5rem;
+  border:1px solid var(--border);border-radius:6px;overflow:hidden
+}
+.cc{
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.1rem;font-weight:600;
+  border-right:1px solid var(--border);color:var(--muted)
+}
+.cc:last-child{border-right:none}
+.cc.active{background:var(--surf2);color:var(--accent)}
+#ex-controls{
+  display:flex;align-items:center;justify-content:center;
+  gap:.75rem;margin:.75rem 0;flex-wrap:wrap
+}
+#bpm-ctrl{display:flex;align-items:center;gap:.35rem;font-size:.9rem}
+#bpm-ctrl .bv{
+  min-width:2.8rem;text-align:center;font-weight:700;font-size:1rem
+}
+.beat-dot{
+  width:12px;height:12px;border-radius:50%;
+  background:var(--border);transition:background .05s
+}
+.beat-dot.on{background:var(--accent);box-shadow:0 0 6px var(--aglow)}
+
+/* ── Result ─────────────────────────────────────────────────────────── */
+#screen-result{width:100%;max-width:560px;padding:2rem 1.5rem;text-align:center}
+#screen-result h2{font-size:2rem;margin-bottom:.5rem}
+.result-summary{color:var(--muted);margin-bottom:1.5rem;font-size:.95rem;line-height:1.5}
+.comfort-row{display:flex;justify-content:center;gap:1rem;margin-bottom:1rem}
+.comfort-btn{
+  padding:.65rem 1.8rem;border-radius:8px;border:2px solid;
+  font-size:1.05rem;font-weight:600;cursor:pointer;background:transparent;
+  transition:all .15s
+}
+.comfort-btn.easy{border-color:var(--c3);color:var(--c3)}
+.comfort-btn.easy:hover,.comfort-btn.easy.sel{background:var(--c3);color:#0d1117}
+.comfort-btn.ok  {border-color:var(--c2);color:var(--c2)}
+.comfort-btn.ok:hover,.comfort-btn.ok.sel  {background:var(--c2);color:#0d1117}
+.comfort-btn.hard{border-color:var(--c1);color:var(--c1)}
+.comfort-btn.hard:hover,.comfort-btn.hard.sel{background:var(--c1);color:#fff}
+.result-actions{display:flex;justify-content:center;gap:1rem;margin-top:1.25rem}
+.btn-lg{
+  padding:.6rem 2rem;border-radius:8px;border:1px solid var(--border);
+  background:var(--surf2);color:var(--text);font-size:1rem;font-weight:600;
+  cursor:pointer;transition:all .15s
+}
+.btn-lg:hover{border-color:var(--accent);color:var(--accent)}
+.level-change-msg{
+  font-size:1.1rem;font-weight:700;min-height:1.6rem;
+  margin-bottom:.75rem
+}
+.level-change-msg.up{color:var(--c3)}
+.level-change-msg.down{color:var(--c1)}
+</style>
+</head>
+<body>
+
+<!-- ── Home ── -->
+<div id="screen-home">
+  <h1>Bass Sight Reader</h1>
+  <p class="subtitle">Scrolling bass-clef notation · difficulty progression</p>
+
+  <div class="level-display">
+    <div class="level-sup">Current Level</div>
+    <div class="level-num" id="home-level-num">1</div>
+    <div class="level-desc-txt" id="home-level-desc"></div>
+  </div>
+
+  <div class="streak-area">
+    <div id="streak-dots"></div>
+  </div>
+
+  <div class="sec-lbl">Session Length</div>
+  <div class="pill-row" id="home-length-pills">
+    <div class="pill" data-v="16">16 bars</div>
+    <div class="pill" data-v="32">32 bars</div>
+  </div>
+
+  <div class="sec-lbl">Tempo</div>
+  <div class="bpm-ctrl-row">
+    <button class="btn" id="hbm5">−5</button>
+    <button class="btn" id="hbm1">−1</button>
+    <span class="bpm-val" id="home-bpm-disp">80</span>
+    <button class="btn" id="hbp1">+1</button>
+    <button class="btn" id="hbp5">+5</button>
+    <span style="color:var(--muted);font-size:.8rem;margin-left:.2rem">BPM</span>
+  </div>
+
+  <div class="sec-lbl">Metronome</div>
+  <div class="pill-row" id="home-metro-pills">
+    <div class="pill" data-v="on">On</div>
+    <div class="pill" data-v="off">Off</div>
+  </div>
+
+  <div class="sec-lbl">Level Adjustment</div>
+  <div class="slider-row">
+    <span class="slider-end">1</span>
+    <input type="range" id="home-level-slider" min="1" max="20" value="1">
+    <span class="slider-end">20</span>
+    <span class="slider-val" id="home-level-slider-val">1</span>
+  </div>
+
+  <button class="btn-big" id="btn-home-start">Start</button>
+
+  <div class="sec-lbl">Recent Sessions <span id="chart-count" style="color:var(--muted)"></span></div>
+  <div class="prog-chart" id="progress-chart"></div>
+
+  <div class="io-row">
+    <button class="btn" id="btn-export">Export</button>
+    <button class="btn" id="btn-import">Import</button>
+  </div>
+</div>
+
+<!-- ── Exercise ── -->
+<div id="screen-exercise" style="display:none">
+  <div class="ex-title" id="ex-title"></div>
+  <canvas id="notation-canvas"></canvas>
+  <div id="chord-strip">
+    <div class="cc" id="cc0"></div>
+    <div class="cc" id="cc1"></div>
+    <div class="cc" id="cc2"></div>
+    <div class="cc" id="cc3"></div>
+  </div>
+  <div id="ex-controls">
+    <button class="btn danger" id="btn-stop">Stop</button>
+    <button class="btn" id="btn-pause">Pause</button>
+    <div id="bpm-ctrl">
+      <button class="btn" id="btn-bm5">−5</button>
+      <button class="btn" id="btn-bm1">−1</button>
+      <span class="bv" id="ex-bpm-disp">80</span>
+      <button class="btn" id="btn-bp1">+1</button>
+      <button class="btn" id="btn-bp5">+5</button>
+    </div>
+    <button class="btn" id="btn-mute">Mute</button>
+    <div class="beat-dot" id="beat-dot"></div>
+  </div>
+</div>
+
+<!-- ── Result ── -->
+<div id="screen-result" style="display:none">
+  <h2>Session Complete</h2>
+  <p class="result-summary" id="result-summary"></p>
+
+  <div id="result-rate">
+    <div class="sec-lbl" style="text-align:center;margin-bottom:1rem">How did it feel?</div>
+    <div class="comfort-row">
+      <button class="comfort-btn easy" data-v="3">Easy</button>
+      <button class="comfort-btn ok"   data-v="2">OK</button>
+      <button class="comfort-btn hard" data-v="1">Hard</button>
+    </div>
+  </div>
+
+  <div id="result-after" style="display:none">
+    <div class="level-change-msg" id="level-change-msg"></div>
+    <div class="result-actions">
+      <button class="btn-lg" id="btn-keep-going-result">Keep Going</button>
+      <button class="btn-lg" id="btn-home-result">Home</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.2/build/cjs/vexflow.js"></script>
+<script>
+'use strict';
+
+// ── Constants ──────────────────────────────────────────────────────────────
+const KEYS_LADDER = ['C','G','F','D','Bb','A','Eb','E','Ab','B','Db','Gb'];
+
+const PROGRESSIONS = [
+  { id:'I-vi-ii-V',   label:'I–vi–ii–V',   degrees:[1,6,2,5] },
+  { id:'ii-V-I-I',    label:'ii–V–I–I',    degrees:[2,5,1,1] },
+  { id:'iii-vi-ii-V', label:'iii–vi–ii–V', degrees:[3,6,2,5] },
+  { id:'I-IV-V-I',    label:'I–IV–V–I',    degrees:[1,4,5,1] },
+  { id:'vi-IV-I-V',   label:'vi–IV–I–V',   degrees:[6,4,1,5] },
+];
+
+const LEVELS = (() => {
+  const lkp = n => KEYS_LADDER.slice(0, n);
+  return [
+    {keys:lkp(1),  minMidi:43,maxMidi:55,maxInt:3, rhythmPool:1,restProb:0,   quality:'triad'}, // L1
+    {keys:lkp(2),  minMidi:43,maxMidi:55,maxInt:4, rhythmPool:1,restProb:0,   quality:'triad'}, // L2
+    {keys:lkp(3),  minMidi:43,maxMidi:57,maxInt:5, rhythmPool:2,restProb:0,   quality:'triad'}, // L3
+    {keys:lkp(4),  minMidi:43,maxMidi:57,maxInt:5, rhythmPool:2,restProb:0,   quality:'triad'}, // L4
+    {keys:lkp(5),  minMidi:43,maxMidi:57,maxInt:7, rhythmPool:2,restProb:0.05,quality:'triad'}, // L5
+    {keys:lkp(6),  minMidi:43,maxMidi:59,maxInt:7, rhythmPool:2,restProb:0.05,quality:'triad'}, // L6
+    {keys:lkp(7),  minMidi:43,maxMidi:59,maxInt:9, rhythmPool:3,restProb:0.1, quality:'triad'}, // L7
+    {keys:lkp(8),  minMidi:43,maxMidi:60,maxInt:9, rhythmPool:3,restProb:0.1, quality:'7th'},   // L8
+    {keys:lkp(9),  minMidi:43,maxMidi:62,maxInt:10,rhythmPool:3,restProb:0.15,quality:'7th'},   // L9
+    {keys:lkp(10), minMidi:43,maxMidi:62,maxInt:12,rhythmPool:3,restProb:0.15,quality:'7th'},   // L10
+    {keys:lkp(11), minMidi:43,maxMidi:64,maxInt:12,rhythmPool:3,restProb:0.2, quality:'7th'},   // L11
+    {keys:lkp(12), minMidi:43,maxMidi:64,maxInt:14,rhythmPool:4,restProb:0.2, quality:'7th'},   // L12
+    {keys:lkp(12), minMidi:43,maxMidi:65,maxInt:14,rhythmPool:4,restProb:0.25,quality:'7th'},   // L13
+    {keys:lkp(12), minMidi:43,maxMidi:65,maxInt:16,rhythmPool:4,restProb:0.25,quality:'7th'},   // L14
+    {keys:lkp(12), minMidi:42,maxMidi:67,maxInt:16,rhythmPool:4,restProb:0.3, quality:'7th'},   // L15
+    {keys:lkp(12), minMidi:42,maxMidi:67,maxInt:17,rhythmPool:4,restProb:0.3, quality:'7th'},   // L16
+    {keys:lkp(12), minMidi:41,maxMidi:67,maxInt:18,rhythmPool:4,restProb:0.35,quality:'7th'},   // L17
+    {keys:lkp(12), minMidi:41,maxMidi:67,maxInt:19,rhythmPool:4,restProb:0.35,quality:'7th'},   // L18
+    {keys:lkp(12), minMidi:40,maxMidi:69,maxInt:20,rhythmPool:4,restProb:0.38,quality:'7th'},   // L19
+    {keys:lkp(12), minMidi:40,maxMidi:69,maxInt:21,rhythmPool:4,restProb:0.4, quality:'7th'},   // L20
+  ];
+})();
+
+const KEEP_GOING_LABELS = [
+  'Keep Going','Play Again','Next Session','Go Again',
+  'One More','Again!','Keep Practicing','Another Round',
+];
+
+// Scale notes in VexFlow key format (root first, 7 diatonic degrees)
+const SCALES = {
+  'C':  ['c','d','e','f','g','a','b'],
+  'F':  ['f','g','a','bb','c','d','e'],
+  'Bb': ['bb','c','d','eb','f','g','a'],
+  'Eb': ['eb','f','g','ab','bb','c','d'],
+  'Ab': ['ab','bb','c','db','eb','f','g'],
+  'Db': ['db','eb','f','gb','ab','bb','c'],
+  'Gb': ['gb','ab','bb','cb','db','eb','f'],
+  'B':  ['b','c#','d#','e','f#','g#','a#'],
+  'E':  ['e','f#','g#','a','b','c#','d#'],
+  'A':  ['a','b','c#','d','e','f#','g#'],
+  'D':  ['d','e','f#','g','a','b','c#'],
+  'G':  ['g','a','b','c','d','e','f#'],
+};
+
+const SEMI = {
+  c:0,'c#':1,db:1,d:2,'d#':3,eb:3,e:4,fb:4,
+  f:5,'f#':6,gb:6,g:7,'g#':8,ab:8,a:9,'a#':10,bb:10,b:11,cb:11,
+};
+
+const RHYTHM_POOLS = {
+  1: [
+    ['q','q','q','q'],
+  ],
+  2: [
+    ['q','q','q','q'],
+    ['q','q','8','8','8','8'],
+    ['8','8','8','8','q','q'],
+    ['8','8','q','8','8','q'],
+    ['q','8','8','q','8','8'],
+  ],
+  3: [
+    ['q','q','q','q'],
+    ['8','8','8','8','8','8','8','8'],
+    ['q','8','8','8','8','q'],
+    ['8','8','q','q','8','8'],
+    ['q','q','8','8','8','8'],
+    ['8','8','8','8','q','q'],
+  ],
+  4: [
+    ['8','8','8','8','8','8','8','8'],
+    ['q','16','16','16','16','8','8','8','8'],
+    ['16','16','16','16','8','8','q','q'],
+    ['q','q','16','16','16','16','8','8'],
+    ['16','16','8','8','16','16','8','8','q'],
+  ],
+};
+
+const BAR_WIDTH    = 400;
+const HEADER_W     = 160;
+const LINE_SPACING = 13;
+const STAVE_H      = 220;
+const STAVE_Y      = 55;
+const LEAD_BARS    = 2;
+const NOTE_COLOR   = '#c9d1d9';
+const STORAGE_KEY  = 'bass-sightreader-v1';
+
+// ── Storage ────────────────────────────────────────────────────────────────
+function defaultProgress() {
+  return {
+    level: 1, bpm: 80, metro: true, sessionLength: 16,
+    consecutiveGreens: 0, consecutiveReds: 0, sessions: [],
+  };
+}
+
+let progress = defaultProgress();
+(function loadProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && typeof saved.level === 'number') {
+      Object.assign(progress, saved);
+      if (!Array.isArray(progress.sessions))        progress.sessions = [];
+      if (typeof progress.consecutiveGreens !== 'number') progress.consecutiveGreens = 0;
+      if (typeof progress.consecutiveReds   !== 'number') progress.consecutiveReds   = 0;
+      progress.level = Math.max(1, Math.min(20, progress.level));
+    }
+  } catch(e) {}
+})();
+
+function saveProgress() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch(e) {}
+}
+
+function exportProgress() {
+  const blob = new Blob([JSON.stringify(progress, null, 2)], {type:'application/json'});
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'bass-sightreader-progress.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importProgress() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json,application/json';
+  input.onchange = e => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (Array.isArray(data.sessions)) {
+          Object.assign(progress, data);
+          if (!Array.isArray(progress.sessions)) progress.sessions = [];
+          progress.level = Math.max(1, Math.min(20, progress.level || 1));
+          saveProgress();
+          showHomeScreen();
+        } else { alert('Invalid progress file.'); }
+      } catch(err) { alert('Could not parse file.'); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+// ── App state ──────────────────────────────────────────────────────────────
+let ex       = null;
+let rafId    = null;
+let schedTmr = null;
+let nextBeat = 0;
+let muted    = false;
+let paused   = false;
+let audioCtx = null;
+let offBars  = [];
+
+// ── Utility ────────────────────────────────────────────────────────────────
+function midiOf(name, oct) {
+  if (name === 'cb') return oct * 12 + 11;
+  return (oct + 1) * 12 + (SEMI[name] ?? 0);
+}
+
+function midiToNote(midi) {
+  const names = ['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+  return names[midi % 12] + (Math.floor(midi / 12) - 1);
+}
+
+function noteDisplay(name) {
+  return name[0].toUpperCase() + name.slice(1).replace('b','♭').replace('#','♯');
+}
+
+function chordSuffix(degree, quality) {
+  const map = {1:['','▵7'],2:['m','m7'],3:['m','m7'],4:['','▵7'],5:['7','7'],6:['m','m7']};
+  const pair = map[degree] || ['',''];
+  return quality === '7th' ? pair[1] : pair[0];
+}
+
+function getChordName(key, degree, quality) {
+  const root = SCALES[key][(degree - 1) % 7];
+  return noteDisplay(root) + chordSuffix(degree, quality);
+}
+
+function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function levelDesc(lv) {
+  const cfg = LEVELS[lv - 1];
+  const keyStr = cfg.keys.length === 12 ? 'All keys' :
+                 cfg.keys.length <= 5   ? cfg.keys.join(', ') :
+                 cfg.keys.slice(0,5).join(', ') + '…';
+  const qStr = cfg.quality === '7th' ? '7th chords' : 'triads';
+  return `${keyStr} · ${qStr} · ${midiToNote(cfg.minMidi)}–${midiToNote(cfg.maxMidi)}`;
+}
+
+// ── Note generation ────────────────────────────────────────────────────────
+function getScaleNotes(key, minMidi, maxMidi) {
+  const scale = SCALES[key];
+  const result = [];
+  for (let oct = 1; oct <= 5; oct++) {
+    for (let si = 0; si < 7; si++) {
+      const name = scale[si];
+      const midi = midiOf(name, oct);
+      if (midi >= minMidi && midi <= maxMidi)
+        result.push({ vex:`${name}/${oct}`, midi, si });
+    }
+  }
+  return result.sort((a, b) => a.midi - b.midi);
+}
+
+function chordIndices(degree, use7th) {
+  const r = (degree - 1) % 7;
+  const idxs = [r, (r+2)%7, (r+4)%7];
+  if (use7th) idxs.push((r+6)%7);
+  return new Set(idxs);
+}
+
+function generateBarNotes(key, degree, quality, cfg) {
+  const { minMidi, maxMidi, rhythmPool: poolId, restProb, maxInt } = cfg;
+  const allNotes = getScaleNotes(key, minMidi, maxMidi);
+  if (!allNotes.length) return [{ vex:'d/3', dur:'wr' }];
+
+  const use7th = quality === '7th';
+  const ctSet  = chordIndices(degree, use7th);
+  const chords = allNotes.filter(n => ctSet.has(n.si));
+  const passes = allNotes.filter(n => !ctSet.has(n.si));
+  const pool   = RHYTHM_POOLS[poolId] || RHYTHM_POOLS[1];
+  const pattern = rand(pool);
+
+  const result = [];
+  let prevMidi = null;
+
+  for (let i = 0; i < pattern.length; i++) {
+    const dur = pattern[i];
+
+    // Possibly insert rest (not on first slot)
+    if (i > 0 && restProb > 0 && Math.random() < restProb) {
+      result.push({ vex:'d/3', dur: dur + 'r' });
+      continue;
+    }
+
+    let chosen;
+    if (prevMidi === null) {
+      // First actual note: chord tone, prefer root
+      const roots = chords.filter(n => n.si === (degree - 1) % 7);
+      chosen = rand(roots.length ? roots : chords.length ? chords : allNotes);
+    } else {
+      const useChord = Math.random() < 0.65;
+      const pool2 = useChord
+        ? (chords.length ? chords : allNotes)
+        : (passes.length  ? passes  : allNotes);
+      const near = pool2.filter(n => Math.abs(n.midi - prevMidi) <= maxInt);
+      chosen = rand(near.length ? near : pool2);
+    }
+    if (!chosen) chosen = rand(allNotes);
+    prevMidi = chosen.midi;
+    result.push({ vex: chosen.vex, dur });
+  }
+  return result;
+}
+
+function generateExercise(levelNum, sessionLength) {
+  const cfg  = LEVELS[levelNum - 1];
+  const key  = rand(cfg.keys);
+  const prog = rand(PROGRESSIONS);
+  const bars = [], chords = [];
+  for (let i = 0; i < sessionLength; i++) {
+    const deg = prog.degrees[i % 4];
+    chords.push(getChordName(key, deg, cfg.quality));
+    bars.push(generateBarNotes(key, deg, cfg.quality, cfg));
+  }
+  return { bars, chords, totalBars: sessionLength, key, prog, quality: cfg.quality };
+}
+
+// ── VexFlow rendering ──────────────────────────────────────────────────────
+const VF_TICKS     = { w:16384, h:8192, q:4096, '8':2048, '16':1024 };
+const VF_BAR_TICKS = 16384;
+
+function renderBar(notes) {
+  const VF = Vex.Flow;
+  const canvas = document.createElement('canvas');
+  canvas.width = BAR_WIDTH; canvas.height = STAVE_H;
+  const renderer = new VF.Renderer(canvas, VF.Renderer.Backends.CANVAS);
+  renderer.resize(BAR_WIDTH, STAVE_H);
+  const vfCtx = renderer.getContext();
+  vfCtx.setFillStyle(NOTE_COLOR); vfCtx.setStrokeStyle(NOTE_COLOR);
+
+  const stave = new VF.Stave(4, STAVE_Y, BAR_WIDTH - 8,
+    { spacing_between_lines_px: LINE_SPACING });
+  stave.setStyle({ fillStyle:NOTE_COLOR, strokeStyle:NOTE_COLOR });
+  stave.setContext(vfCtx).draw();
+  const noteStartX = stave.getNoteStartX();
+
+  try {
+    const vfNotes = notes.map(n => {
+      const sn = new VF.StaveNote({ clef:'bass', keys:[n.vex], duration:n.dur });
+      sn.setStyle({ fillStyle:NOTE_COLOR, strokeStyle:NOTE_COLOR });
+      return sn;
+    });
+    const voice = new VF.Voice({ num_beats:4, beat_value:4 });
+    voice.setStrict(false);
+    voice.addTickables(vfNotes);
+    new VF.Formatter().joinVoices([voice]).format([voice], BAR_WIDTH - 28);
+
+    const pixPerTick = BAR_WIDTH / VF_BAR_TICKS;
+    let cumTicks = 0;
+    for (let i = 0; i < vfNotes.length; i++) {
+      const targetX = noteStartX + cumTicks * pixPerTick;
+      vfNotes[i].setXShift(targetX - vfNotes[i].getAbsoluteX());
+      // Strip 'r' suffix for tick lookup (rest uses same duration value)
+      cumTicks += VF_TICKS[notes[i].dur.replace('r','')] ?? 4096;
+    }
+
+    const beams = VF.Beam.generateBeams(vfNotes);
+    voice.draw(vfCtx, stave);
+    beams.forEach(b => {
+      b.setStyle({ fillStyle:NOTE_COLOR, strokeStyle:NOTE_COLOR });
+      b.setContext(vfCtx).draw();
+    });
+  } catch(err) {
+    console.warn('VexFlow bar render error:', err);
+    try {
+      const rest = new VF.StaveNote({ clef:'bass', keys:['d/3'], duration:'wr' });
+      rest.setStyle({ fillStyle:NOTE_COLOR, strokeStyle:NOTE_COLOR });
+      const v2 = new VF.Voice({ num_beats:4, beat_value:4 });
+      v2.setStrict(false); v2.addTickables([rest]);
+      new VF.Formatter().joinVoices([v2]).format([v2], BAR_WIDTH - 28);
+      v2.draw(vfCtx, stave);
+    } catch(e2) {}
+  }
+  return { canvas, width:BAR_WIDTH, noteStartX };
+}
+
+function renderHeader(key) {
+  const VF = Vex.Flow;
+  const canvas = document.createElement('canvas');
+  canvas.width = HEADER_W; canvas.height = STAVE_H;
+  const renderer = new VF.Renderer(canvas, VF.Renderer.Backends.CANVAS);
+  renderer.resize(HEADER_W, STAVE_H);
+  const vfCtx = renderer.getContext();
+  vfCtx.setFillStyle(NOTE_COLOR); vfCtx.setStrokeStyle(NOTE_COLOR);
+  const stave = new VF.Stave(4, STAVE_Y, HEADER_W - 8,
+    { spacing_between_lines_px: LINE_SPACING });
+  stave.setStyle({ fillStyle:NOTE_COLOR, strokeStyle:NOTE_COLOR });
+  stave.addClef('bass').addKeySignature(key).addTimeSignature('4/4');
+  stave.setContext(vfCtx).draw();
+  return canvas;
+}
+
+// ── Home screen ────────────────────────────────────────────────────────────
+function buildHomeUI() {
+  // Session length pills
+  document.querySelectorAll('#home-length-pills .pill').forEach(el => {
+    el.onclick = () => {
+      document.querySelectorAll('#home-length-pills .pill').forEach(x => x.classList.remove('sel'));
+      el.classList.add('sel');
+      progress.sessionLength = parseInt(el.dataset.v);
+      saveProgress();
+    };
+  });
+
+  // Metro pills
+  document.querySelectorAll('#home-metro-pills .pill').forEach(el => {
+    el.onclick = () => {
+      document.querySelectorAll('#home-metro-pills .pill').forEach(x => x.classList.remove('sel'));
+      el.classList.add('sel');
+      progress.metro = el.dataset.v === 'on';
+      saveProgress();
+    };
+  });
+
+  // BPM buttons
+  document.getElementById('hbm5').onclick = () => changeHomeBpm(-5);
+  document.getElementById('hbm1').onclick = () => changeHomeBpm(-1);
+  document.getElementById('hbp1').onclick = () => changeHomeBpm(+1);
+  document.getElementById('hbp5').onclick = () => changeHomeBpm(+5);
+
+  // Level slider
+  const slider = document.getElementById('home-level-slider');
+  slider.oninput = () => {
+    progress.level = parseInt(slider.value);
+    progress.consecutiveGreens = 0;
+    progress.consecutiveReds   = 0;
+    saveProgress();
+    document.getElementById('home-level-num').textContent   = progress.level;
+    document.getElementById('home-level-desc').textContent  = levelDesc(progress.level);
+    document.getElementById('home-level-slider-val').textContent = progress.level;
+    renderStreakDots();
+  };
+
+  document.getElementById('btn-home-start').onclick = startExercise;
+  document.getElementById('btn-export').onclick = exportProgress;
+  document.getElementById('btn-import').onclick = importProgress;
+}
+
+function changeHomeBpm(delta) {
+  progress.bpm = Math.max(40, Math.min(200, progress.bpm + delta));
+  saveProgress();
+  document.getElementById('home-bpm-disp').textContent = progress.bpm;
+}
+
+function showHomeScreen() {
+  // Sync pill states
+  document.querySelectorAll('#home-length-pills .pill').forEach(el =>
+    el.classList.toggle('sel', parseInt(el.dataset.v) === progress.sessionLength));
+  document.querySelectorAll('#home-metro-pills .pill').forEach(el =>
+    el.classList.toggle('sel', el.dataset.v === (progress.metro ? 'on' : 'off')));
+
+  // Sync values
+  document.getElementById('home-level-num').textContent        = progress.level;
+  document.getElementById('home-level-desc').textContent       = levelDesc(progress.level);
+  document.getElementById('home-bpm-disp').textContent         = progress.bpm;
+  document.getElementById('home-level-slider').value           = progress.level;
+  document.getElementById('home-level-slider-val').textContent = progress.level;
+
+  // Random start label
+  document.getElementById('btn-home-start').textContent = progress.sessions.length === 0
+    ? 'Start'
+    : KEEP_GOING_LABELS[Math.floor(Math.random() * KEEP_GOING_LABELS.length)];
+
+  renderStreakDots();
+  renderProgressChart();
+  document.getElementById('screen-home').style.display = 'block';
+}
+
+function renderStreakDots() {
+  const el = document.getElementById('streak-dots');
+  const g  = progress.consecutiveGreens || 0;
+  const r  = progress.consecutiveReds   || 0;
+  let html = '';
+  if (g > 0) {
+    for (let i = 0; i < 3; i++)
+      html += `<span class="sdot${i < g ? ' sdot-green' : ''}"></span>`;
+    html += `<span class="streak-txt">${g}/3 to level up</span>`;
+  } else if (r > 0) {
+    for (let i = 0; i < 2; i++)
+      html += `<span class="sdot${i < r ? ' sdot-red' : ''}"></span>`;
+    html += `<span class="streak-txt">${r}/2 to level down</span>`;
+  } else {
+    html = '<span class="streak-txt">No streak</span>';
+  }
+  el.innerHTML = html;
+}
+
+function renderProgressChart() {
+  const chart    = document.getElementById('progress-chart');
+  const sessions = (progress.sessions || []).slice(-60);
+  document.getElementById('chart-count').textContent =
+    sessions.length ? `(${sessions.length})` : '';
+  chart.innerHTML = '';
+  const empties = 60 - sessions.length;
+  for (let i = 0; i < empties; i++) {
+    const c = document.createElement('div'); c.className = 'prog-cell';
+    chart.appendChild(c);
+  }
+  sessions.forEach(s => {
+    const cell  = document.createElement('div');
+    cell.className = 'prog-cell';
+    const alpha = (0.15 + (s.level / 20) * 0.85).toFixed(2);
+    cell.style.background =
+      s.rating === 3 ? `rgba(63,185,80,${alpha})` :
+      s.rating === 2 ? `rgba(227,179,65,${alpha})` :
+                       `rgba(218,54,51,${alpha})`;
+    cell.title = `L${s.level} · ${['','Hard','OK','Easy'][s.rating]||''} · ${new Date(s.date).toLocaleDateString()}`;
+    chart.appendChild(cell);
+  });
+}
+
+// ── Exercise lifecycle ─────────────────────────────────────────────────────
+function startExercise() {
+  document.getElementById('screen-home').style.display   = 'none';
+  document.getElementById('screen-result').style.display = 'none';
+  document.getElementById('screen-exercise').style.display = 'block';
+  document.getElementById('ex-title').textContent = 'Generating…';
+  setTimeout(doStartExercise, 40);
+}
+
+function doStartExercise() {
+  const { bars, chords, totalBars, key, prog } =
+    generateExercise(progress.level, progress.sessionLength);
+
+  // Canvas sizing
+  const canvas = document.getElementById('notation-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const W   = canvas.parentElement.clientWidth - 32;
+  const H   = STAVE_H + 20;
+  canvas.width  = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+
+  const nowLineX = Math.max(Math.round(W * 0.25), HEADER_W + 30);
+  const barX     = bars.map((_, n) => n * BAR_WIDTH);
+
+  offBars = bars.map(notes => renderBar(notes));
+  const headerCanvas = renderHeader(key);
+  const noteStartX   = offBars[0].noteStartX;
+  const leadPx       = nowLineX + LEAD_BARS * BAR_WIDTH - noteStartX;
+  const speed        = BAR_WIDTH * progress.bpm / 240;
+
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+
+  const startTime = audioCtx.currentTime + 0.08;
+  ex = {
+    bars, chords, totalBars,
+    canvas, ctx: canvas.getContext('2d'), dpr, W, H,
+    nowLineX, barX, leadPx, headerCanvas,
+    speed, bpm: progress.bpm, metro: progress.metro,
+    startTime, bpmChangeTime: startTime, scrollAtChange: 0,
+    ended: false, pauseScrollX: 0,
+    levelNum: progress.level, exKey: key, progLabel: prog.label,
+  };
+
+  document.getElementById('ex-title').textContent =
+    `Level ${progress.level} · ${key} · ${prog.label} · ${progress.bpm} BPM`;
+
+  for (let i = 0; i < 4; i++) {
+    const el = document.getElementById(`cc${i}`);
+    el.textContent = chords[i] || ''; el.classList.remove('active');
+  }
+
+  document.getElementById('ex-bpm-disp').textContent = progress.bpm;
+  document.getElementById('btn-bm5').onclick = () => changeBpm(-5);
+  document.getElementById('btn-bm1').onclick = () => changeBpm(-1);
+  document.getElementById('btn-bp1').onclick = () => changeBpm(+1);
+  document.getElementById('btn-bp5').onclick = () => changeBpm(+5);
+  document.getElementById('btn-stop').onclick  = stopExercise;
+  document.getElementById('btn-pause').onclick = togglePause;
+
+  muted = false; paused = false;
+  const btnMute  = document.getElementById('btn-mute');
+  const btnPause = document.getElementById('btn-pause');
+  btnMute.textContent  = 'Mute';  btnMute.classList.remove('active');
+  btnPause.textContent = 'Pause'; btnPause.classList.remove('active');
+  btnMute.onclick = toggleMute;
+
+  if (schedTmr) clearTimeout(schedTmr);
+  nextBeat = startTime;
+  scheduleBeats();
+
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(drawFrame);
+}
+
+// ── BPM change ────────────────────────────────────────────────────────────
+function computeScrollX() {
+  if (!ex) return 0;
+  if (paused) return ex.pauseScrollX;
+  return ex.scrollAtChange + (audioCtx.currentTime - ex.bpmChangeTime) * ex.speed;
+}
+
+function changeBpm(delta) {
+  if (!ex) return;
+  if (!paused) {
+    ex.scrollAtChange = computeScrollX();
+    ex.bpmChangeTime  = audioCtx.currentTime;
+  }
+  ex.bpm = Math.max(40, Math.min(200, ex.bpm + delta));
+  ex.speed = BAR_WIDTH * ex.bpm / 240;
+  progress.bpm = ex.bpm; saveProgress();
+  document.getElementById('ex-bpm-disp').textContent = ex.bpm;
+  document.getElementById('ex-title').textContent =
+    `Level ${ex.levelNum} · ${ex.exKey} · ${ex.progLabel} · ${ex.bpm} BPM`;
+}
+
+function toggleMute() {
+  muted = !muted;
+  const btn = document.getElementById('btn-mute');
+  btn.textContent = muted ? 'Unmute' : 'Mute';
+  btn.classList.toggle('active', muted);
+}
+
+function togglePause() {
+  if (!ex) return;
+  if (!paused) {
+    paused = true;
+    ex.pauseScrollX = computeScrollX();
+    if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
+    if (rafId)    { cancelAnimationFrame(rafId); rafId = null; }
+    drawFrame(); // draw one frozen frame (won't re-request RAF since paused=true)
+    const btn = document.getElementById('btn-pause');
+    btn.textContent = 'Resume'; btn.classList.add('active');
+  } else {
+    paused = false;
+    ex.scrollAtChange = ex.pauseScrollX;
+    ex.bpmChangeTime  = audioCtx.currentTime;
+    nextBeat = audioCtx.currentTime;
+    scheduleBeats();
+    rafId = requestAnimationFrame(drawFrame);
+    const btn = document.getElementById('btn-pause');
+    btn.textContent = 'Pause'; btn.classList.remove('active');
+  }
+}
+
+// ── Metronome ─────────────────────────────────────────────────────────────
+function scheduleBeats() {
+  if (!ex || ex.ended || paused) return;
+  const LOOK_AHEAD = 0.12;
+  const secPerBeat = 60 / ex.bpm;
+  while (nextBeat < audioCtx.currentTime + LOOK_AHEAD) {
+    if (!muted && ex.metro) clickAt(nextBeat);
+    nextBeat += secPerBeat;
+  }
+  schedTmr = setTimeout(scheduleBeats, 40);
+}
+
+function clickAt(t) {
+  const osc  = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.frequency.value = 880;
+  gain.gain.setValueAtTime(0.22, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  osc.start(t); osc.stop(t + 0.06);
+}
+
+// ── Animation loop ─────────────────────────────────────────────────────────
+function drawFrame() {
+  if (!ex || ex.ended) return;
+
+  const scrollX = computeScrollX();
+  const { ctx, dpr, W, H, nowLineX, barX, totalBars, leadPx, chords } = ex;
+
+  // Auto-end: last bar has fully scrolled past the now-line (+1 bar grace)
+  const lastEnd   = barX[totalBars - 1] + BAR_WIDTH;
+  const endScroll = lastEnd - nowLineX + leadPx + BAR_WIDTH;
+  if (scrollX > endScroll) { endExercise(); return; }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#161b22';
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw visible bars
+  const yOff = Math.round((H - STAVE_H) / 2);
+  for (let n = 0; n < totalBars; n++) {
+    const sx = barX[n] - scrollX + leadPx;
+    if (sx + BAR_WIDTH < 0 || sx > W) continue;
+    ctx.drawImage(offBars[n].canvas,
+      0, 0, offBars[n].canvas.width, offBars[n].canvas.height,
+      Math.round(sx), yOff, BAR_WIDTH, STAVE_H);
+  }
+
+  // Fixed header overlay
+  ctx.fillStyle = '#161b22';
+  ctx.fillRect(0, 0, HEADER_W, H);
+  ctx.drawImage(ex.headerCanvas,
+    0, 0, ex.headerCanvas.width, ex.headerCanvas.height,
+    0, yOff, HEADER_W, STAVE_H);
+  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(HEADER_W, 0); ctx.lineTo(HEADER_W, H); ctx.stroke();
+
+  // Now-line
+  ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 1.5; ctx.setLineDash([5,4]);
+  ctx.beginPath(); ctx.moveTo(nowLineX, 6); ctx.lineTo(nowLineX, H - 6); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Count-in label
+  const leadDuration = LEAD_BARS * BAR_WIDTH / ex.speed;
+  const elapsed = audioCtx.currentTime - ex.startTime;
+  if (elapsed < leadDuration && elapsed >= 0) {
+    ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('count in…', nowLineX, H / 2);
+  }
+
+  // Paused overlay
+  if (paused) {
+    ctx.fillStyle = 'rgba(13,17,23,0.55)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#8b949e'; ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('PAUSED', W / 2, H / 2);
+  }
+
+  ctx.restore();
+
+  // Chord strip
+  let currentBar = -1;
+  for (let n = totalBars - 1; n >= 0; n--) {
+    if (scrollX >= barX[n] + leadPx - nowLineX) { currentBar = n; break; }
+  }
+  const cycleStart = currentBar >= 0 ? Math.floor(currentBar / 4) * 4 : 0;
+  for (let i = 0; i < 4; i++) {
+    const idx = cycleStart + i;
+    const el  = document.getElementById(`cc${i}`);
+    el.textContent = idx < totalBars ? chords[idx] : (chords[i % chords.length] || '');
+    el.classList.toggle('active', currentBar >= 0 && (currentBar % 4) === i);
+  }
+
+  // Beat dot
+  const secPerBeat = 60 / ex.bpm;
+  const sinceStart = audioCtx.currentTime - ex.startTime;
+  const beatPhase  = ((sinceStart % secPerBeat) + secPerBeat) % secPerBeat;
+  document.getElementById('beat-dot').classList.toggle('on', beatPhase < 0.08);
+
+  if (!paused) rafId = requestAnimationFrame(drawFrame);
+}
+
+// ── Stop / End ─────────────────────────────────────────────────────────────
+function stopExercise() {
+  // Manual stop → home, no rating recorded
+  if (!ex) return;
+  ex.ended = true;
+  paused = false;
+  if (rafId)    { cancelAnimationFrame(rafId); rafId = null; }
+  if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
+  ex = null;
+  document.getElementById('screen-exercise').style.display = 'none';
+  showHomeScreen();
+}
+
+function endExercise() {
+  // Auto-completed → result screen
+  if (!ex) return;
+  ex.ended = true;
+  paused = false;
+  if (rafId)    { cancelAnimationFrame(rafId); rafId = null; }
+  if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
+
+  const savedLevelNum  = ex.levelNum;
+  const savedKey       = ex.exKey;
+  const savedProgLabel = ex.progLabel;
+  const savedBpm       = ex.bpm;
+  ex = null;
+
+  document.getElementById('screen-exercise').style.display = 'none';
+  document.getElementById('screen-result').style.display   = 'block';
+  document.getElementById('result-summary').textContent =
+    `Level ${savedLevelNum} · ${savedKey} · ${savedProgLabel} · ${savedBpm} BPM`;
+
+  // Reset to rating phase
+  document.getElementById('result-rate').style.display  = 'block';
+  document.getElementById('result-after').style.display = 'none';
+  document.querySelectorAll('.comfort-btn').forEach(btn => btn.classList.remove('sel'));
+
+  document.querySelectorAll('.comfort-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.comfort-btn').forEach(b => b.classList.remove('sel'));
+      btn.classList.add('sel');
+      const rating   = parseInt(btn.dataset.v);
+      const levelMsg = recordSession(rating, savedLevelNum);
+
+      document.getElementById('result-rate').style.display  = 'none';
+      document.getElementById('result-after').style.display = 'block';
+
+      const msgEl = document.getElementById('level-change-msg');
+      msgEl.textContent = levelMsg;
+      msgEl.className   = 'level-change-msg' + (
+        levelMsg.includes('up')   ? ' up'   :
+        levelMsg.includes('down') ? ' down' : '');
+
+      document.getElementById('btn-keep-going-result').textContent =
+        KEEP_GOING_LABELS[Math.floor(Math.random() * KEEP_GOING_LABELS.length)];
+    };
+  });
+
+  document.getElementById('btn-keep-going-result').onclick = () => {
+    document.getElementById('screen-result').style.display = 'none';
+    startExercise();
+  };
+  document.getElementById('btn-home-result').onclick = () => {
+    document.getElementById('screen-result').style.display = 'none';
+    showHomeScreen();
+  };
+}
+
+function recordSession(rating, levelNum) {
+  progress.sessions.push({ date: Date.now(), level: levelNum, rating });
+  if (progress.sessions.length > 200) progress.sessions = progress.sessions.slice(-200);
+
+  let msg = '';
+  if (rating === 3) {
+    progress.consecutiveReds    = 0;
+    progress.consecutiveGreens  = (progress.consecutiveGreens || 0) + 1;
+    if (progress.consecutiveGreens >= 3 && progress.level < 20) {
+      progress.level++;
+      progress.consecutiveGreens = 0;
+      msg = `Level up! Now at Level ${progress.level}`;
+    }
+  } else if (rating === 2) {
+    progress.consecutiveGreens = 0;
+    progress.consecutiveReds   = 0;
+  } else {
+    progress.consecutiveGreens = 0;
+    progress.consecutiveReds   = (progress.consecutiveReds || 0) + 1;
+    if (progress.consecutiveReds >= 2 && progress.level > 1) {
+      progress.level--;
+      progress.consecutiveReds = 0;
+      msg = `Level down. Now at Level ${progress.level}`;
+    }
+  }
+  saveProgress();
+  return msg;
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+buildHomeUI();
+showHomeScreen();
+</script>
+</body>
+</html>
