@@ -504,59 +504,231 @@ function chordIndices(degree, use7th) {
   return new Set(idxs);
 }
 
-function generateBarNotes(key, degree, quality, cfg) {
-  const { minMidi, maxMidi, rhythmPool: poolId, restProb, maxInt } = cfg;
+// ── Bassline heuristics ────────────────────────────────────────────────────
+const SCALE_DEGREES      = 7;
+const ROLE_THIRD         = 2;
+const ROLE_FIFTH         = 4;
+const ROLE_SEVENTH       = 6;
+const STEP_MAX           = 2;
+const THIRD_MAX          = 4;
+const FIFTH_MAX          = 7;
+const OCTAVE             = 12;
+const LEAP_MIN           = 5;
+const MAX_REPEAT_STREAK  = 2;
+const STRONG_BEAT_THREE  = 2;
+const BEAT_LEN           = { w:4, h:2, q:1, '8':0.5, '16':0.25 };
+
+const W_STEP = 3, W_THIRD = 2.5, W_FIFTH = 1.2, W_OCTAVE = 0.8, W_OTHER = 0.4;
+const W_REPEAT = 0.5, W_LEAP_RECOVER = 2, W_LEAP_CONTINUE = 0.4;
+const W_RESOLVE = 3, W_OUT_OF_REACH = 0.05, CENTER_PULL = 0.6;
+
+const BEAT_THREE_WEIGHTS = {
+  rootFifth: { root:0.3, third:0,   fifth:0.7, seventh:0   },
+  standard:  { root:0.2, third:0.4, fifth:0.4, seventh:0.1 },
+};
+
+// Each entry applies from its fromLevel until the next entry's fromLevel.
+const BASS_STYLES = [
+  { fromLevel:1,  rootFifth:true,  passingProb:0,    approachProb:0.3, chromProb:0,    octaveProb:0.3,  motifProb:0    },
+  { fromLevel:2,  rootFifth:true,  passingProb:0,    approachProb:0.5, chromProb:0.25, octaveProb:0.3,  motifProb:0    },
+  { fromLevel:3,  rootFifth:false, passingProb:0.2,  approachProb:0.5, chromProb:0.25, octaveProb:0.25, motifProb:0.5  },
+  { fromLevel:5,  rootFifth:false, passingProb:0.35, approachProb:0.6, chromProb:0.5,  octaveProb:0.15, motifProb:0.5  },
+  { fromLevel:12, rootFifth:false, passingProb:0.35, approachProb:0.6, chromProb:0.5,  octaveProb:0.15, motifProb:0.35 },
+];
+
+const SHARP_NAMES = ['c','c#','d','d#','e','f','f#','g','g#','a','a#','b'];
+const FLAT_NAMES  = ['c','db','d','eb','e','f','gb','g','ab','a','bb','b'];
+
+function bassStyle(level) {
+  return BASS_STYLES.filter(s => s.fromLevel <= level).pop();
+}
+
+function intervalWeight(d) {
+  if (d <= STEP_MAX)  return W_STEP;
+  if (d <= THIRD_MAX) return W_THIRD;
+  if (d <= FIFTH_MAX) return W_FIFTH;
+  if (d === OCTAVE)   return W_OCTAVE;
+  return W_OTHER;
+}
+
+function pickWeighted(items, weightFn) {
+  const weights = items.map(weightFn);
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return rand(items);
+  let r = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+// state: { prev, prevInterval, streak, prevWasPassing }
+function motionWeight(midi, state, cfg) {
+  const center = (cfg.minMidi + cfg.maxMidi) / 2;
+  const half   = (cfg.maxMidi - cfg.minMidi) / 2 || 1;
+  const centering = 1 - CENTER_PULL * Math.min(1, Math.abs(midi - center) / half);
+  if (state.prev === null) return centering;
+
+  const signed = midi - state.prev;
+  const d = Math.abs(signed);
+  let w;
+  if (d === 0) {
+    w = state.streak >= MAX_REPEAT_STREAK ? 0 : W_REPEAT;
+  } else {
+    w = intervalWeight(d);
+    const sameDir = Math.sign(signed) === Math.sign(state.prevInterval);
+    if (Math.abs(state.prevInterval) >= LEAP_MIN) w *= sameDir ? W_LEAP_CONTINUE : W_LEAP_RECOVER;
+    if (state.prevWasPassing && d <= STEP_MAX && sameDir) w *= W_RESOLVE;
+  }
+  if (d > cfg.maxInt) w *= W_OUT_OF_REACH;
+  return w * centering;
+}
+
+function chromaticNote(key, midi, approachingFromBelow) {
+  const inScale = getScaleNotes(key, midi, midi)[0];
+  if (inScale) return inScale;
+  const names = approachingFromBelow ? SHARP_NAMES : FLAT_NAMES;
+  const oct = Math.floor(midi / 12) - 1;
+  return { vex: `${names[midi % 12]}/${oct}`, midi, si: -1 };
+}
+
+function approachCandidates(key, allNotes, nextDegree, prev, style, cfg) {
+  const nextRootSi = (nextDegree - 1) % SCALE_DEGREES;
+  const roots = allNotes.filter(n => n.si === nextRootSi);
+  if (!roots.length || prev === null) return [];
+  const target = roots.reduce((best, n) =>
+    Math.abs(n.midi - prev) < Math.abs(best.midi - prev) ? n : best);
+
+  if (Math.random() < style.chromProb) {
+    return [[target.midi - 1, true], [target.midi + 1, false]]
+      .filter(([m]) => m >= cfg.minMidi && m <= cfg.maxMidi)
+      .map(([m, below]) => chromaticNote(key, m, below));
+  }
+  const idx = allNotes.indexOf(target);
+  return [allNotes[idx - 1], allNotes[idx + 1]].filter(Boolean);
+}
+
+function beatThreeWeight(note, rootSi, style, use7th) {
+  const w = BEAT_THREE_WEIGHTS[style.rootFifth ? 'rootFifth' : 'standard'];
+  const role = (note.si - rootSi + SCALE_DEGREES) % SCALE_DEGREES;
+  if (role === 0)            return w.root;
+  if (role === ROLE_THIRD)   return w.third;
+  if (role === ROLE_FIFTH)   return w.fifth;
+  if (role === ROLE_SEVENTH) return use7th ? w.seventh : 0;
+  return 0;
+}
+
+function motifUsable(motif) {
+  return !!motif && motif.length > 1 && motif[0].scaleIdx !== undefined
+    && motif.every(n => !n.dur.startsWith('w'));
+}
+
+function generateBarNotes(key, degree, nextDegree, quality, cfg, style, startMidi, motif) {
+  const { minMidi, maxMidi, rhythmPool: poolId, restProb } = cfg;
   const allNotes = getScaleNotes(key, minMidi, maxMidi);
   if (!allNotes.length) return [{ vex:'d/3', dur:'wr' }];
 
-  const use7th = quality === '7th';
-  const ctSet  = chordIndices(degree, use7th);
-  const chords = allNotes.filter(n => ctSet.has(n.si));
-  const passes = allNotes.filter(n => !ctSet.has(n.si));
-  const pool   = RHYTHM_POOLS[poolId] || RHYTHM_POOLS[1];
-  const pattern = rand(pool);
+  const use7th  = quality === '7th';
+  const rootSi  = (degree - 1) % SCALE_DEGREES;
+  const ctSet   = chordIndices(degree, use7th);
+  const chords  = allNotes.filter(n => ctSet.has(n.si));
+  const roots   = chords.filter(n => n.si === rootSi);
+  const passes  = allNotes.filter(n => !ctSet.has(n.si));
+  const pool    = RHYTHM_POOLS[poolId] || RHYTHM_POOLS[1];
+  const useMotif = motifUsable(motif) && Math.random() < style.motifProb;
+  const pattern = useMotif ? motif.map(n => n.dur.replace('r', '')) : rand(pool);
+  const lastIdx = pattern.length - 1;
+  let firstIdx = null;
 
   const result = [];
-  let prevMidi = null;
+  let state = { prev: startMidi, prevInterval: 0, streak: 0, prevWasPassing: false };
+  let beat = 0;
 
   for (let i = 0; i < pattern.length; i++) {
     const dur = pattern[i];
+    const slotBeat = beat;
+    beat += BEAT_LEN[dur] ?? 1;
 
-    // Possibly insert rest (not on first slot)
-    if (i > 0 && restProb > 0 && Math.random() < restProb) {
+    const motifRest = useMotif && motif[i].midi === undefined;
+    if (motifRest || (!useMotif && i > 0 && restProb > 0 && Math.random() < restProb)) {
       result.push({ vex:'d/3', dur: dur + 'r' });
       continue;
     }
 
-    let chosen;
-    if (prevMidi === null) {
-      // First actual note: chord tone, prefer root
-      const roots = chords.filter(n => n.si === (degree - 1) % 7);
-      chosen = rand(roots.length ? roots : chords.length ? chords : allNotes);
-    } else {
-      const useChord = Math.random() < 0.65;
-      const pool2 = useChord
-        ? (chords.length ? chords : allNotes)
-        : (passes.length  ? passes  : allNotes);
-      const near = pool2.filter(n => Math.abs(n.midi - prevMidi) <= maxInt);
-      chosen = rand(near.length ? near : pool2);
+    const weakSlot = slotBeat % 1 !== 0;
+    let chosen = null;
+    let isPassing = false;
+
+    if (slotBeat === 0) {
+      const cands = roots.length ? roots : chords.length ? chords : allNotes;
+      chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
+      firstIdx = allNotes.findIndex(n => n.midi === chosen.midi);
+    } else if (useMotif && i !== lastIdx && motif[i].scaleIdx !== undefined && firstIdx >= 0) {
+      const target = firstIdx + motif[i].scaleIdx - motif[0].scaleIdx;
+      chosen = allNotes[Math.max(0, Math.min(allNotes.length - 1, target))];
+      isPassing = !ctSet.has(chosen.si);
+    } else if (slotBeat === STRONG_BEAT_THREE && chords.length) {
+      chosen = pickWeighted(chords, n =>
+        beatThreeWeight(n, rootSi, style, use7th) * motionWeight(n.midi, state, cfg));
+    } else if (i === lastIdx && Math.random() < style.approachProb) {
+      const cands = approachCandidates(key, allNotes, nextDegree, state.prev, style, cfg);
+      if (cands.length) chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
     }
-    if (!chosen) chosen = rand(allNotes);
-    prevMidi = chosen.midi;
-    result.push({ vex: chosen.vex, dur });
+
+    const onOffBeatInteger = !weakSlot && slotBeat !== 0 && slotBeat !== STRONG_BEAT_THREE;
+    if (!chosen && onOffBeatInteger && state.prev !== null && Math.random() < style.octaveProb
+        && roots.some(n => n.midi === state.prev)) {
+      chosen = roots.find(n => Math.abs(n.midi - state.prev) === OCTAVE) || null;
+    }
+
+    if (!chosen && weakSlot && i !== lastIdx && !state.prevWasPassing && state.prev !== null
+        && Math.random() < style.passingProb) {
+      const stepwise = passes.filter(n => {
+        const d = Math.abs(n.midi - state.prev);
+        return d > 0 && d <= STEP_MAX;
+      });
+      if (stepwise.length) { chosen = rand(stepwise); isPassing = true; }
+    }
+
+    if (!chosen) {
+      const cands = chords.length ? chords : allNotes;
+      chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
+    }
+
+    const interval = state.prev === null ? 0 : chosen.midi - state.prev;
+    state = {
+      prev: chosen.midi,
+      prevInterval: interval,
+      streak: interval === 0 ? state.streak + 1 : 1,
+      prevWasPassing: isPassing,
+    };
+    const scaleIdx = allNotes.findIndex(n => n.midi === chosen.midi);
+    result.push({ vex: chosen.vex, dur, midi: chosen.midi, scaleIdx: scaleIdx >= 0 ? scaleIdx : undefined });
   }
   return result;
 }
 
+function lastMidiOf(notes, fallback) {
+  const pitched = notes.filter(n => n.midi !== undefined);
+  return pitched.length ? pitched[pitched.length - 1].midi : fallback;
+}
+
 function generateExercise(levelNum, sessionLength) {
-  const cfg  = LEVELS[levelNum - 1];
-  const key  = rand(cfg.keys);
-  const prog = rand(PROGRESSIONS);
+  const cfg   = LEVELS[levelNum - 1];
+  const style = bassStyle(levelNum);
+  const key   = rand(cfg.keys);
+  const prog  = rand(PROGRESSIONS);
   const bars = [], chords = [];
+  let prevMidi = null;
   for (let i = 0; i < sessionLength; i++) {
-    const deg = prog.degrees[i % 4];
+    const deg     = prog.degrees[i % 4];
+    const nextDeg = prog.degrees[(i + 1) % 4];
     chords.push(getChordName(key, deg, cfg.quality));
-    bars.push(generateBarNotes(key, deg, cfg.quality, cfg));
+    const motif = i > 0 && i < sessionLength - 1 ? bars[i - 1] : null;
+    const notes = generateBarNotes(key, deg, nextDeg, cfg.quality, cfg, style, prevMidi, motif);
+    bars.push(notes);
+    prevMidi = lastMidiOf(notes, prevMidi);
   }
   return { bars, chords, totalBars: sessionLength, key, prog, quality: cfg.quality };
 }
@@ -565,7 +737,7 @@ function generateExercise(levelNum, sessionLength) {
 const VF_TICKS     = { w:16384, h:8192, q:4096, '8':2048, '16':1024 };
 const VF_BAR_TICKS = 16384;
 
-function renderBar(notes) {
+function renderBar(notes, key) {
   const VF = Vex.Flow;
   const canvas = document.createElement('canvas');
   canvas.width = BAR_WIDTH; canvas.height = STAVE_H;
@@ -589,6 +761,7 @@ function renderBar(notes) {
     const voice = new VF.Voice({ num_beats:4, beat_value:4 });
     voice.setStrict(false);
     voice.addTickables(vfNotes);
+    VF.Accidental.applyAccidentals([voice], key);
     new VF.Formatter().joinVoices([voice]).format([voice], BAR_WIDTH - 28);
 
     const pixPerTick = BAR_WIDTH / VF_BAR_TICKS;
@@ -779,7 +952,7 @@ function doStartExercise() {
   const nowLineX = Math.max(Math.round(W * 0.25), HEADER_W + 30);
   const barX     = bars.map((_, n) => n * BAR_WIDTH);
 
-  offBars = bars.map(notes => renderBar(notes));
+  offBars = bars.map(notes => renderBar(notes, key));
   const headerCanvas = renderHeader(key);
   const noteStartX   = offBars[0].noteStartX;
   const leadPx       = nowLineX + LEAD_BARS * BAR_WIDTH - noteStartX;
