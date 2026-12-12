@@ -380,7 +380,10 @@ const LINE_SPACING = 13;
 const STAVE_H      = 220;
 const STAVE_Y      = 55;
 const LEAD_BARS    = 2;
-const REWIND_RESTART_DELAY = 0.05;
+const BEATS_PER_BAR = 4;
+const BEAT_PX       = BAR_WIDTH / BEATS_PER_BAR;
+const BEAT_EPSILON  = 1e-6;
+const BEAT_DOT_SECONDS = 0.08;
 const STAVE_AREA_H = STAVE_H + 20;
 const CHORD_ROW_H  = 44;
 const CHORD_PAD    = 10;
@@ -451,7 +454,8 @@ function importProgress() {
 let ex       = null;
 let rafId    = null;
 let schedTmr = null;
-let nextBeat = 0;
+let nextBeatIdx   = 0;
+let pendingClicks = [];
 let muted    = false;
 let paused   = false;
 let audioCtx = null;
@@ -1213,7 +1217,7 @@ function doStartExercise() {
   btnMute.onclick = toggleMute;
 
   if (schedTmr) clearTimeout(schedTmr);
-  nextBeat = startTime;
+  resyncBeats();
   scheduleBeats();
 
   if (rafId) cancelAnimationFrame(rafId);
@@ -1227,22 +1231,17 @@ function computeScrollX() {
   return ex.scrollAtChange + (audioCtx.currentTime - ex.bpmChangeTime) * ex.speed;
 }
 
-// Back exactly one bar (four beats), so the metronome stays in step. Within the first bar the
-// score returns to the start and the beat grid is re-anchored there.
+// Back exactly one bar (four beats), so the click stays on the beat
 function rewindBar() {
   if (!ex || ex.ended) return;
-  const current = computeScrollX();
-  const target  = Math.max(0, current - BAR_WIDTH);
-  if (current < BAR_WIDTH) {
-    ex.startTime = audioCtx.currentTime;
-    nextBeat     = audioCtx.currentTime + REWIND_RESTART_DELAY;
-  }
+  const target = Math.max(0, computeScrollX() - BAR_WIDTH);
   if (paused) {
     ex.pauseScrollX = target;
     drawFrame();
   } else {
     ex.scrollAtChange = target;
     ex.bpmChangeTime  = audioCtx.currentTime;
+    resyncBeats();
   }
 }
 
@@ -1254,6 +1253,7 @@ function changeBpm(delta) {
   }
   ex.bpm = Math.max(40, Math.min(200, ex.bpm + delta));
   ex.speed = BAR_WIDTH * ex.bpm / 240;
+  if (!paused) resyncBeats();
   progress.bpm = ex.bpm; saveProgress();
   document.getElementById('ex-bpm-disp').textContent = ex.bpm;
   document.getElementById('ex-title').textContent = exerciseTitle();
@@ -1276,6 +1276,7 @@ function togglePause() {
   if (!paused) {
     ex.pauseScrollX = computeScrollX();
     paused = true;
+    cancelPendingClicks();
     if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
     if (rafId)    { cancelAnimationFrame(rafId); rafId = null; }
     drawFrame(); // draw one frozen frame (won't re-request RAF since paused=true)
@@ -1285,7 +1286,7 @@ function togglePause() {
     paused = false;
     ex.scrollAtChange = ex.pauseScrollX;
     ex.bpmChangeTime  = audioCtx.currentTime;
-    nextBeat = audioCtx.currentTime;
+    resyncBeats();
     scheduleBeats();
     rafId = requestAnimationFrame(drawFrame);
     const btn = document.getElementById('btn-pause');
@@ -1294,17 +1295,36 @@ function togglePause() {
 }
 
 // ── Metronome ─────────────────────────────────────────────────────────────
+// Clicks are placed where the score crosses a beat boundary (every BEAT_PX of scroll), so they
+// stay on the beat through tempo changes, rewinds and pauses.
+function beatTime(k) {
+  return ex.bpmChangeTime + (k * BEAT_PX - ex.scrollAtChange) / ex.speed;
+}
+
+function cancelPendingClicks() {
+  const now = audioCtx.currentTime;
+  pendingClicks.forEach(c => { if (c.t > now) c.osc.disconnect(); });
+  pendingClicks = [];
+}
+
+// Call whenever the scroll position or speed changes: drop queued clicks and continue from the next beat
+function resyncBeats() {
+  cancelPendingClicks();
+  nextBeatIdx = Math.max(0, Math.ceil(computeScrollX() / BEAT_PX - BEAT_EPSILON));
+}
+
 function scheduleBeats() {
   if (!ex || ex.ended || paused) return;
   const LOOK_AHEAD = 0.12;
-  const secPerBeat = 60 / ex.bpm;
-  while (nextBeat < audioCtx.currentTime + LOOK_AHEAD) {
-    if (!muted && ex.metro) clickAt(nextBeat);
-    nextBeat += secPerBeat;
+  const now = audioCtx.currentTime;
+  while (beatTime(nextBeatIdx) < now + LOOK_AHEAD) {
+    const t = beatTime(nextBeatIdx);
+    if (!muted && ex.metro) pendingClicks.push({ t, osc: clickAt(t) });
+    nextBeatIdx++;
   }
+  pendingClicks = pendingClicks.filter(c => c.t > now);
   schedTmr = setTimeout(scheduleBeats, 40);
 }
-
 function clickAt(t) {
   const osc  = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
@@ -1313,6 +1333,7 @@ function clickAt(t) {
   gain.gain.setValueAtTime(0.22, t);
   gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
   osc.start(t); osc.stop(t + 0.06);
+  return osc;
 }
 
 // ── Animation loop ─────────────────────────────────────────────────────────
@@ -1404,9 +1425,7 @@ function drawFrame() {
   ctx.setLineDash([]);
 
   // Count-in label
-  const leadDuration = LEAD_BARS * BAR_WIDTH / ex.speed;
-  const elapsed = audioCtx.currentTime - ex.startTime;
-  if (elapsed < leadDuration && elapsed >= 0) {
+  if (scrollX >= 0 && scrollX < beatOneScroll(0)) {
     ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('count in…', nowLineX, STAVE_AREA_H / 2);
@@ -1432,10 +1451,8 @@ function drawFrame() {
     }
   }
   // Beat dot
-  const secPerBeat = 60 / ex.bpm;
-  const sinceStart = audioCtx.currentTime - ex.startTime;
-  const beatPhase  = ((sinceStart % secPerBeat) + secPerBeat) % secPerBeat;
-  document.getElementById('beat-dot').classList.toggle('on', beatPhase < 0.08);
+  const beatFraction = ((scrollX / BEAT_PX) % 1 + 1) % 1;
+  document.getElementById('beat-dot').classList.toggle('on', beatFraction * 60 / ex.bpm < BEAT_DOT_SECONDS);
 
   if (!paused) rafId = requestAnimationFrame(drawFrame);
 }
