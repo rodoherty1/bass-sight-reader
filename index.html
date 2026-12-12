@@ -521,7 +521,7 @@ const MAX_ROUNDS     = 4;
 // at 7th-chord levels (sym7) and triad levels (symTriad).
 const CHORD_QUALITIES = {
   '':     { third:4, fifth:7, seventh:11, sym7:'',     symTriad:''  },
-  '6':    { third:4, fifth:7, seventh:9,  sym7:'6',    symTriad:''  },
+  '6':    { third:4, fifth:7, seventh:9,  sym7:'6',    symTriad:'', seventhStep:5 },
   'maj7': { third:4, fifth:7, seventh:11, sym7:'▵7',   symTriad:''  },
   '7':    { third:4, fifth:7, seventh:10, sym7:'7',    symTriad:''  },
   'm':    { third:3, fifth:7, seventh:10, sym7:'m',    symTriad:'m' },
@@ -533,10 +533,42 @@ const CHORD_QUALITIES = {
 
 const pcOf = name => SEMI[name.toLowerCase()] ?? 0;
 
-function makeChord(name, rootPc, q, use7th) {
+const LETTERS    = ['c','d','e','f','g','a','b'];
+const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11];
+const LETTER_COUNT = LETTERS.length;
+const THIRD_STEP = 2, FIFTH_STEP = 4, SEVENTH_STEP = 6;
+const MAX_ACCIDENTAL_SPAN = 6;   // semitone offsets are folded into -6..5 around the natural letter
+const UNSPELLABLE = ['b#', 'e#'];
+const AWKWARD_FLATS = ['cb', 'fb'];   // written B and E unless the key itself uses them
+
+// Name (e.g. 'bb', 'f#') for a pitch class written on the given letter; null if it needs a double
+// accidental or is an awkward spelling (C♭, F♭) outside the key
+function spellFrom(letterIdx, pc, key) {
+  const offset = ((pc - NATURAL_PC[letterIdx] + MAX_ACCIDENTAL_SPAN + PITCH_CLASSES) % PITCH_CLASSES) - MAX_ACCIDENTAL_SPAN;
+  const name = offset === 0 ? LETTERS[letterIdx]
+    : offset === 1  ? LETTERS[letterIdx] + '#'
+    : offset === -1 ? LETTERS[letterIdx] + 'b' : null;
+  if (!name || UNSPELLABLE.includes(name)) return null;
+  return AWKWARD_FLATS.includes(name) && !SCALES[key].includes(name) ? null : name;
+}
+
+// Chord tones spelled on consecutive letters from the root (D7 → d f# a c)
+function chordToneNames(rootIdx, rootPc, q, use7th, key) {
+  const names = new Map();
+  const add = (step, offset) => {
+    const pc = (rootPc + offset) % PITCH_CLASSES;
+    const name = spellFrom((rootIdx + step) % LETTER_COUNT, pc, key);
+    if (name) names.set(pc, name);
+  };
+  add(0, 0); add(THIRD_STEP, q.third); add(FIFTH_STEP, q.fifth);
+  if (use7th) add(q.seventhStep || SEVENTH_STEP, q.seventh);
+  return names;
+}
+
+function makeChord(name, rootPc, q, use7th, toneNames = null) {
   const pcs = new Set([rootPc, (rootPc + q.third) % PITCH_CLASSES, (rootPc + q.fifth) % PITCH_CLASSES]);
   if (use7th) pcs.add((rootPc + q.seventh) % PITCH_CLASSES);
-  return { name, rootPc, thirdOff: q.third, fifthOff: q.fifth, seventhOff: q.seventh, use7th, pcs };
+  return { name, rootPc, thirdOff: q.third, fifthOff: q.fifth, seventhOff: q.seventh, use7th, pcs, toneNames };
 }
 
 // Diatonic chord on a scale degree of the key (used by the standard progressions)
@@ -557,6 +589,15 @@ function spellNote(key, midi) {
   return { vex: `${names[midi % PITCH_CLASSES]}/${Math.floor(midi / PITCH_CLASSES) - 1}`, midi, si: -1 };
 }
 
+// Chord tones outside the key take the spelling the chord itself implies (the 3rd of D7 is F♯)
+function spellChordTone(key, chord, midi) {
+  const name = chord.toneNames && chord.toneNames.get(midi % PITCH_CLASSES);
+  if (!name) return spellNote(key, midi);
+  const base   = Math.floor(midi / PITCH_CLASSES) - 1;
+  const octave = name === 'cb' ? base + 1 : base;
+  return { vex: `${name}/${octave}`, midi, si: -1 };
+}
+
 function spellPc(pc, key) {
   const inKey = SCALES[key].find(n => pcOf(n) === pc);
   return noteDisplay(inKey || (SHARP_KEYS.includes(key) ? SHARP_NAMES : FLAT_NAMES)[pc]);
@@ -567,7 +608,7 @@ function chordPool(key, chord, cfg) {
   const notes = getScaleNotes(key, cfg.minMidi, cfg.maxMidi);
   const have  = new Set(notes.map(n => n.midi));
   for (let m = cfg.minMidi; m <= cfg.maxMidi; m++)
-    if (!have.has(m) && chord.pcs.has(m % PITCH_CLASSES)) notes.push(spellNote(key, m));
+    if (!have.has(m) && chord.pcs.has(m % PITCH_CLASSES)) notes.push(spellChordTone(key, chord, m));
   return notes.sort((a, b) => a.midi - b.midi);
 }
 
@@ -582,27 +623,34 @@ function parseTune(tune) {
     prev = bar.split(/\s+/).map(sym => {
       const m = CHORD_SYMBOL.exec(sym);
       if (!m) { console.warn(`Unreadable chord "${sym}" in ${tune.name}`); return null; }
-      return { rootPc: pcOf(m[1]), suffix: m[2] || '' };
+      return { rootName: m[1], rootPc: pcOf(m[1]), suffix: m[2] || '' };
     }).filter(Boolean);
     return prev;
   });
 }
 const PARSED_TUNES = new Map(TUNE_LIST.map(t => [t.id, parseTune(t)]));
 
-// Move the tune so its key signature (relative major for minor tunes) is `key`
+// Move the tune so its key signature (relative major for minor tunes) is `key`. Letters shift
+// with the tonic, so a flat III stays a flat III (Eb7 in C becomes Bb7 in G, not A♯7).
 function transposeTune(tune, key, use7th) {
-  const keyPc   = pcOf(SCALES[key][0]);
-  const tonicPc = tune.mode === 'minor' ? (keyPc - MINOR_THIRD + PITCH_CLASSES) % PITCH_CLASSES : keyPc;
-  const shift   = (tonicPc - pcOf(tune.tonic) + PITCH_CLASSES) % PITCH_CLASSES;
-  const build = (root, suffix) => {
-    const q = CHORD_QUALITIES[suffix];
-    return makeChord(spellPc(root, key) + (use7th ? q.sym7 : q.symTriad), root, q, use7th);
+  const keyPc      = pcOf(SCALES[key][0]);
+  const tonicPc    = tune.mode === 'minor' ? (keyPc - MINOR_THIRD + PITCH_CLASSES) % PITCH_CLASSES : keyPc;
+  const tonicName  = tune.mode === 'minor' ? SCALES[key][5] : SCALES[key][0];
+  const shift      = (tonicPc - pcOf(tune.tonic) + PITCH_CLASSES) % PITCH_CLASSES;
+  const letterShift = (LETTERS.indexOf(tonicName[0]) - LETTERS.indexOf(tune.tonic[0].toLowerCase()) + LETTER_COUNT) % LETTER_COUNT;
+  const build = (rootIdx, root, suffix) => {
+    const q    = CHORD_QUALITIES[suffix];
+    const name = spellFrom(rootIdx, root, key);
+    const shown = name ? noteDisplay(name) : spellPc(root, key);
+    return makeChord(shown + (use7th ? q.sym7 : q.symTriad), root, q, use7th,
+      chordToneNames(rootIdx, root, q, use7th, key));
   };
   return {
-    bars: PARSED_TUNES.get(tune.id).map(bar =>
-      bar.map(c => build((c.rootPc + shift) % PITCH_CLASSES, c.suffix))),
-    tonicChord: build(tonicPc, tune.mode === 'minor' ? 'm7' : 'maj7'),
-    keyLabel: `${spellPc(tonicPc, key)} ${tune.mode}`,
+    bars: PARSED_TUNES.get(tune.id).map(bar => bar.map(c =>
+      build((LETTERS.indexOf(c.rootName[0].toLowerCase()) + letterShift) % LETTER_COUNT,
+            (c.rootPc + shift) % PITCH_CLASSES, c.suffix))),
+    tonicChord: build(LETTERS.indexOf(tonicName[0]), tonicPc, tune.mode === 'minor' ? 'm7' : 'maj7'),
+    keyLabel: `${noteDisplay(tonicName)} ${tune.mode}`,
   };
 }
 

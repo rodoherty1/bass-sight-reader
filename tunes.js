@@ -29,6 +29,10 @@ const TUNES = [
     Am7 | D7 | Gmaj7 | Gmaj7 | F#m7 | B7 | Emaj7 | Emaj7 |
     Fm7 | Bbm7 | Eb7 | Abmaj7 | Dbmaj7 | Dbm7 Gb7 | Cm7 | Bdim7 | Bbm7 | Eb7 | Abmaj7 | %` },
 
+  { id: 'ladybird', name: 'Ladybird', group: 'Bebop', tonic: 'C', mode: 'major', chords: `
+    Cmaj7 | % | Fm7 | Bb7 | Cmaj7 | % | Bbm7 | Eb7 |
+    Abmaj7 | % | Am7 | D7 | Dm7 | G7 | Cmaj7 Eb7 | Abmaj7 Db7` },
+
   { id: 'blue-bossa', name: 'Blue Bossa', group: 'Latin', tonic: 'C', mode: 'minor', chords: `
     Cm7 | Cm7 | Fm7 | Fm7 | Dm7b5 | G7 | Cm7 | Cm7 |
     Ebm7 | Ab7 | Dbmaj7 | Dbmaj7 | Dm7b5 | G7 | Cm7 | Cm7` },
