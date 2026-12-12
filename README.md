@@ -10,6 +10,7 @@ An offline scrolling bass-clef sight-reading trainer with automatic difficulty p
 - **Auto level adjustment** — 3 consecutive greens levels up; 3 consecutive reds levels down
 - **Configurable session length** — 16 or 32 bars per session. Every exercise ends on a whole note on the tonic, one bar after the stated length
 - **Jazz tunes** — pick a tune on the home screen instead of the random standard progressions; choose 1–4 rounds. Tunes are transposed into a key allowed by the current level (minor tunes use their relative major's key signature), at any level; triad levels (1–7) reduce each chord to its triad. Chord names scroll under the stave in step with the bars (each starts under its bar's first beat; a second chord in a bar starts under beat 3 and the bass plays each for half the bar; the active chord is highlighted); the tune name, key and round are in the title
+- **Rewind** — "⏪ Bar" button (or `←`) goes back exactly one bar, also while paused; the metronome stays in time
 - **Metronome** — adjustable BPM with optional audio click
 - **Progress history** — last 60 sessions visualised as a colour-coded grid
 - **Export / Import** — JSON backup of level and session history

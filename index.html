@@ -241,6 +241,7 @@ input[type=range]::-webkit-slider-thumb{
   <canvas id="notation-canvas"></canvas>
   <div id="ex-controls">
     <button class="btn danger" id="btn-stop">Stop</button>
+    <button class="btn" id="btn-rewind" title="Back one bar (←)">⏪ Bar</button>
     <button class="btn" id="btn-pause">Pause</button>
     <div id="bpm-ctrl">
       <button class="btn" id="btn-bm5">−5</button>
@@ -379,6 +380,7 @@ const LINE_SPACING = 13;
 const STAVE_H      = 220;
 const STAVE_Y      = 55;
 const LEAD_BARS    = 2;
+const REWIND_RESTART_DELAY = 0.05;
 const STAVE_AREA_H = STAVE_H + 20;
 const CHORD_ROW_H  = 44;
 const CHORD_PAD    = 10;
@@ -1153,6 +1155,7 @@ function doStartExercise() {
   document.getElementById('btn-bp5').onclick = () => changeBpm(+5);
   document.getElementById('btn-stop').onclick  = stopExercise;
   document.getElementById('btn-pause').onclick = togglePause;
+  document.getElementById('btn-rewind').onclick = rewindBar;
 
   muted = false; paused = false;
   const btnMute  = document.getElementById('btn-mute');
@@ -1174,6 +1177,25 @@ function computeScrollX() {
   if (!ex) return 0;
   if (paused) return ex.pauseScrollX;
   return ex.scrollAtChange + (audioCtx.currentTime - ex.bpmChangeTime) * ex.speed;
+}
+
+// Back exactly one bar (four beats), so the metronome stays in step. Within the first bar the
+// score returns to the start and the beat grid is re-anchored there.
+function rewindBar() {
+  if (!ex || ex.ended) return;
+  const current = computeScrollX();
+  const target  = Math.max(0, current - BAR_WIDTH);
+  if (current < BAR_WIDTH) {
+    ex.startTime = audioCtx.currentTime;
+    nextBeat     = audioCtx.currentTime + REWIND_RESTART_DELAY;
+  }
+  if (paused) {
+    ex.pauseScrollX = target;
+    drawFrame();
+  } else {
+    ex.scrollAtChange = target;
+    ex.bpmChangeTime  = audioCtx.currentTime;
+  }
 }
 
 function changeBpm(delta) {
@@ -1204,8 +1226,8 @@ function toggleMute() {
 function togglePause() {
   if (!ex) return;
   if (!paused) {
-    paused = true;
     ex.pauseScrollX = computeScrollX();
+    paused = true;
     if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
     if (rafId)    { cancelAnimationFrame(rafId); rafId = null; }
     drawFrame(); // draw one frozen frame (won't re-request RAF since paused=true)
@@ -1465,6 +1487,13 @@ function recordSession(rating, levelNum) {
   saveProgress();
   return msg;
 }
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' && ex && document.getElementById('screen-exercise').style.display === 'block') {
+    e.preventDefault();
+    rewindBar();
+  }
+});
 
 // ── Init ───────────────────────────────────────────────────────────────────
 buildHomeUI();
