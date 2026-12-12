@@ -33,6 +33,12 @@ h1{font-size:2rem;font-weight:800;margin:1.5rem 0 .2rem;letter-spacing:-.5px}
   color:var(--muted);margin:1.1rem 0 .45rem
 }
 .pill-row{display:flex;gap:.4rem;flex-wrap:wrap}
+.tune-select{
+  padding:.4rem .8rem;border-radius:8px;border:1px solid var(--border);
+  background:var(--surf2);color:var(--text);font-size:.95rem;min-width:16rem;
+  cursor:pointer;font-family:inherit
+}
+.tune-select:hover{border-color:var(--accent)}
 .pill{
   padding:.4rem 1.1rem;border-radius:20px;border:1px solid var(--border);
   background:var(--surf2);cursor:pointer;font-size:.95rem;color:var(--text);
@@ -111,18 +117,6 @@ input[type=range]::-webkit-slider-thumb{
   display:block;width:100%;border-radius:8px;
   background:var(--surf);border:1px solid var(--border)
 }
-#chord-strip{
-  display:grid;grid-template-columns:repeat(4,1fr);
-  width:100%;height:44px;margin-top:.5rem;
-  border:1px solid var(--border);border-radius:6px;overflow:hidden
-}
-.cc{
-  display:flex;align-items:center;justify-content:center;
-  font-size:1.1rem;font-weight:600;
-  border-right:1px solid var(--border);color:var(--muted)
-}
-.cc:last-child{border-right:none}
-.cc.active{background:var(--surf2);color:var(--accent)}
 #ex-controls{
   display:flex;align-items:center;justify-content:center;
   gap:.75rem;margin:.75rem 0;flex-wrap:wrap
@@ -185,10 +179,25 @@ input[type=range]::-webkit-slider-thumb{
     <div id="streak-dots"></div>
   </div>
 
-  <div class="sec-lbl">Session Length</div>
-  <div class="pill-row" id="home-length-pills">
-    <div class="pill" data-v="16">16 bars</div>
-    <div class="pill" data-v="32">32 bars</div>
+  <div class="sec-lbl">Tune</div>
+  <select id="home-tune" class="tune-select"></select>
+
+  <div id="home-length-wrap">
+    <div class="sec-lbl">Session Length</div>
+    <div class="pill-row" id="home-length-pills">
+      <div class="pill" data-v="16">16 bars</div>
+      <div class="pill" data-v="32">32 bars</div>
+    </div>
+  </div>
+
+  <div id="home-rounds-wrap" style="display:none">
+    <div class="sec-lbl">Rounds</div>
+    <div class="pill-row" id="home-rounds-pills">
+      <div class="pill" data-v="1">1</div>
+      <div class="pill" data-v="2">2</div>
+      <div class="pill" data-v="3">3</div>
+      <div class="pill" data-v="4">4</div>
+    </div>
   </div>
 
   <div class="sec-lbl">Tempo</div>
@@ -230,12 +239,6 @@ input[type=range]::-webkit-slider-thumb{
 <div id="screen-exercise" style="display:none">
   <div class="ex-title" id="ex-title"></div>
   <canvas id="notation-canvas"></canvas>
-  <div id="chord-strip">
-    <div class="cc" id="cc0"></div>
-    <div class="cc" id="cc1"></div>
-    <div class="cc" id="cc2"></div>
-    <div class="cc" id="cc3"></div>
-  </div>
   <div id="ex-controls">
     <button class="btn danger" id="btn-stop">Stop</button>
     <button class="btn" id="btn-pause">Pause</button>
@@ -275,6 +278,7 @@ input[type=range]::-webkit-slider-thumb{
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.2/build/cjs/vexflow.js"></script>
+<script src="tunes.js"></script>
 <script>
 'use strict';
 
@@ -375,13 +379,17 @@ const LINE_SPACING = 13;
 const STAVE_H      = 220;
 const STAVE_Y      = 55;
 const LEAD_BARS    = 2;
+const STAVE_AREA_H = STAVE_H + 20;
+const CHORD_ROW_H  = 44;
+const CHORD_PAD    = 10;
+const CHORD_FONT   = "600 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
 const NOTE_COLOR   = '#c9d1d9';
 const STORAGE_KEY  = 'bass-sightreader-v1';
 
 // ── Storage ────────────────────────────────────────────────────────────────
 function defaultProgress() {
   return {
-    level: 1, bpm: 80, metro: true, sessionLength: 16,
+    level: 1, bpm: 80, metro: true, sessionLength: 16, tune: '', rounds: 1,
     consecutiveGreens: 0, consecutiveReds: 0, sessions: [],
   };
 }
@@ -396,6 +404,8 @@ let progress = defaultProgress();
       if (typeof progress.consecutiveGreens !== 'number') progress.consecutiveGreens = 0;
       if (typeof progress.consecutiveReds   !== 'number') progress.consecutiveReds   = 0;
       progress.level = Math.max(1, Math.min(20, progress.level));
+      progress.rounds = Math.max(1, Math.min(MAX_ROUNDS, parseInt(progress.rounds) || 1));
+      if (typeof progress.tune !== 'string') progress.tune = '';
     }
   } catch(e) {}
 })();
@@ -497,11 +507,101 @@ function getScaleNotes(key, minMidi, maxMidi) {
   return result.sort((a, b) => a.midi - b.midi);
 }
 
-function chordIndices(degree, use7th) {
-  const r = (degree - 1) % 7;
-  const idxs = [r, (r+2)%7, (r+4)%7];
-  if (use7th) idxs.push((r+6)%7);
-  return new Set(idxs);
+// ── Chords ─────────────────────────────────────────────────────────────────
+const PITCH_CLASSES  = 12;
+const MINOR_THIRD    = 3;
+const HALF_BAR_BEATS = 2;
+const SHARP_KEYS     = ['G','D','A','E','B'];
+const PROGRESSION_BARS = 4;
+const MAX_ROUNDS     = 4;
+
+// Third/fifth/seventh in semitones above the root, and how each quality is written
+// at 7th-chord levels (sym7) and triad levels (symTriad).
+const CHORD_QUALITIES = {
+  '':     { third:4, fifth:7, seventh:11, sym7:'',     symTriad:''  },
+  '6':    { third:4, fifth:7, seventh:9,  sym7:'6',    symTriad:''  },
+  'maj7': { third:4, fifth:7, seventh:11, sym7:'▵7',   symTriad:''  },
+  '7':    { third:4, fifth:7, seventh:10, sym7:'7',    symTriad:''  },
+  'm':    { third:3, fifth:7, seventh:10, sym7:'m',    symTriad:'m' },
+  'm7':   { third:3, fifth:7, seventh:10, sym7:'m7',   symTriad:'m' },
+  'm7b5': { third:3, fifth:6, seventh:10, sym7:'m7♭5', symTriad:'°' },
+  'dim':  { third:3, fifth:6, seventh:9,  sym7:'°',    symTriad:'°' },
+  'dim7': { third:3, fifth:6, seventh:9,  sym7:'°7',   symTriad:'°' },
+};
+
+const pcOf = name => SEMI[name.toLowerCase()] ?? 0;
+
+function makeChord(name, rootPc, q, use7th) {
+  const pcs = new Set([rootPc, (rootPc + q.third) % PITCH_CLASSES, (rootPc + q.fifth) % PITCH_CLASSES]);
+  if (use7th) pcs.add((rootPc + q.seventh) % PITCH_CLASSES);
+  return { name, rootPc, thirdOff: q.third, fifthOff: q.fifth, seventhOff: q.seventh, use7th, pcs };
+}
+
+// Diatonic chord on a scale degree of the key (used by the standard progressions)
+function degreeChord(key, degree, quality) {
+  const scale = SCALES[key];
+  const at  = off => pcOf(scale[(degree - 1 + off) % 7]);
+  const root = at(0);
+  const off  = n => (at(n) - root + PITCH_CLASSES) % PITCH_CLASSES;
+  return makeChord(getChordName(key, degree, quality), root,
+    { third: off(2), fifth: off(4), seventh: off(6) }, quality === '7th');
+}
+
+// Note for a midi value, spelled with the key's own accidentals where it belongs to the key
+function spellNote(key, midi) {
+  const inKey = getScaleNotes(key, midi, midi)[0];
+  if (inKey) return inKey;
+  const names = SHARP_KEYS.includes(key) ? SHARP_NAMES : FLAT_NAMES;
+  return { vex: `${names[midi % PITCH_CLASSES]}/${Math.floor(midi / PITCH_CLASSES) - 1}`, midi, si: -1 };
+}
+
+function spellPc(pc, key) {
+  const inKey = SCALES[key].find(n => pcOf(n) === pc);
+  return noteDisplay(inKey || (SHARP_KEYS.includes(key) ? SHARP_NAMES : FLAT_NAMES)[pc]);
+}
+
+// Diatonic notes in range plus any of the chord's tones that fall outside the key
+function chordPool(key, chord, cfg) {
+  const notes = getScaleNotes(key, cfg.minMidi, cfg.maxMidi);
+  const have  = new Set(notes.map(n => n.midi));
+  for (let m = cfg.minMidi; m <= cfg.maxMidi; m++)
+    if (!have.has(m) && chord.pcs.has(m % PITCH_CLASSES)) notes.push(spellNote(key, m));
+  return notes.sort((a, b) => a.midi - b.midi);
+}
+
+// ── Tunes (chord charts from tunes.js) ─────────────────────────────────────
+const TUNE_LIST    = typeof TUNES !== 'undefined' ? TUNES : [];
+const CHORD_SYMBOL = /^([A-G][b#]?)(maj7|m7b5|dim7|dim|m7|m|7|6)?$/;
+
+function parseTune(tune) {
+  let prev = null;
+  return tune.chords.split('|').map(b => b.trim()).filter(Boolean).map(bar => {
+    if (bar === '%' && prev) return prev;
+    prev = bar.split(/\s+/).map(sym => {
+      const m = CHORD_SYMBOL.exec(sym);
+      if (!m) { console.warn(`Unreadable chord "${sym}" in ${tune.name}`); return null; }
+      return { rootPc: pcOf(m[1]), suffix: m[2] || '' };
+    }).filter(Boolean);
+    return prev;
+  });
+}
+const PARSED_TUNES = new Map(TUNE_LIST.map(t => [t.id, parseTune(t)]));
+
+// Move the tune so its key signature (relative major for minor tunes) is `key`
+function transposeTune(tune, key, use7th) {
+  const keyPc   = pcOf(SCALES[key][0]);
+  const tonicPc = tune.mode === 'minor' ? (keyPc - MINOR_THIRD + PITCH_CLASSES) % PITCH_CLASSES : keyPc;
+  const shift   = (tonicPc - pcOf(tune.tonic) + PITCH_CLASSES) % PITCH_CLASSES;
+  const build = (root, suffix) => {
+    const q = CHORD_QUALITIES[suffix];
+    return makeChord(spellPc(root, key) + (use7th ? q.sym7 : q.symTriad), root, q, use7th);
+  };
+  return {
+    bars: PARSED_TUNES.get(tune.id).map(bar =>
+      bar.map(c => build((c.rootPc + shift) % PITCH_CLASSES, c.suffix))),
+    tonicChord: build(tonicPc, tune.mode === 'minor' ? 'm7' : 'maj7'),
+    keyLabel: `${spellPc(tonicPc, key)} ${tune.mode}`,
+  };
 }
 
 // ── Bassline heuristics ────────────────────────────────────────────────────
@@ -593,29 +693,30 @@ function chromaticNote(key, midi, approachingFromBelow) {
   return { vex: `${names[midi % 12]}/${oct}`, midi, si: -1 };
 }
 
-function approachCandidates(key, allNotes, nextDegree, prev, style, cfg) {
-  const nextRootSi = (nextDegree - 1) % SCALE_DEGREES;
-  const roots = allNotes.filter(n => n.si === nextRootSi);
-  if (!roots.length || prev === null) return [];
-  const target = roots.reduce((best, n) =>
-    Math.abs(n.midi - prev) < Math.abs(best.midi - prev) ? n : best);
+function approachCandidates(key, allNotes, nextChord, prev, style, cfg) {
+  if (prev === null) return [];
+  const roots = [];
+  for (let m = cfg.minMidi; m <= cfg.maxMidi; m++)
+    if (m % PITCH_CLASSES === nextChord.rootPc) roots.push(m);
+  if (!roots.length) return [];
+  const target = roots.reduce((best, m) => Math.abs(m - prev) < Math.abs(best - prev) ? m : best);
 
-  if (Math.random() < style.chromProb) {
-    return [[target.midi - 1, true], [target.midi + 1, false]]
+  const idx = allNotes.findIndex(n => n.midi === target);
+  if (idx < 0 || Math.random() < style.chromProb) {
+    return [[target - 1, true], [target + 1, false]]
       .filter(([m]) => m >= cfg.minMidi && m <= cfg.maxMidi)
       .map(([m, below]) => chromaticNote(key, m, below));
   }
-  const idx = allNotes.indexOf(target);
   return [allNotes[idx - 1], allNotes[idx + 1]].filter(Boolean);
 }
 
-function beatThreeWeight(note, rootSi, style, use7th) {
+function beatThreeWeight(note, chord, style) {
   const w = BEAT_THREE_WEIGHTS[style.rootFifth ? 'rootFifth' : 'standard'];
-  const role = (note.si - rootSi + SCALE_DEGREES) % SCALE_DEGREES;
-  if (role === 0)            return w.root;
-  if (role === ROLE_THIRD)   return w.third;
-  if (role === ROLE_FIFTH)   return w.fifth;
-  if (role === ROLE_SEVENTH) return use7th ? w.seventh : 0;
+  const interval = ((note.midi - chord.rootPc) % PITCH_CLASSES + PITCH_CLASSES) % PITCH_CLASSES;
+  if (interval === 0)                           return w.root;
+  if (interval === chord.thirdOff)              return w.third;
+  if (interval === chord.fifthOff)              return w.fifth;
+  if (chord.use7th && interval === chord.seventhOff) return w.seventh;
   return 0;
 }
 
@@ -624,19 +725,30 @@ function motifUsable(motif) {
     && motif.every(n => !n.dur.startsWith('w'));
 }
 
-function generateBarNotes(key, degree, nextDegree, quality, cfg, style, startMidi, motif) {
+function generateBarNotes(key, barChords, nextChord, cfg, style, startMidi, motif) {
   const { minMidi, maxMidi, rhythmPool: poolId, restProb } = cfg;
-  const allNotes = getScaleNotes(key, minMidi, maxMidi);
-  if (!allNotes.length) return [{ vex:'d/3', dur:'wr' }];
+  const cache = new Map();
+  const ctxOf = chord => {
+    if (!cache.has(chord)) {
+      const allNotes = chordPool(key, chord, cfg);
+      const inChord  = n => chord.pcs.has(n.midi % PITCH_CLASSES);
+      cache.set(chord, {
+        chord, allNotes,
+        tones:  allNotes.filter(inChord),
+        roots:  allNotes.filter(n => n.midi % PITCH_CLASSES === chord.rootPc),
+        passes: allNotes.filter(n => !inChord(n) && n.si >= 0),
+      });
+    }
+    return cache.get(chord);
+  };
 
-  const use7th  = quality === '7th';
-  const rootSi  = (degree - 1) % SCALE_DEGREES;
-  const ctSet   = chordIndices(degree, use7th);
-  const chords  = allNotes.filter(n => ctSet.has(n.si));
-  const roots   = chords.filter(n => n.si === rootSi);
-  const passes  = allNotes.filter(n => !ctSet.has(n.si));
+  const first = ctxOf(barChords[0]);
+  if (!first.allNotes.length) return [{ vex:'d/3', dur:'wr' }];
+  const twoChords = barChords.length > 1;
+  const cxAt = beat => ctxOf(twoChords && beat >= HALF_BAR_BEATS ? barChords[1] : barChords[0]);
+
   const pool    = RHYTHM_POOLS[poolId] || RHYTHM_POOLS[1];
-  const useMotif = motifUsable(motif) && Math.random() < style.motifProb;
+  const useMotif = !twoChords && motifUsable(motif) && Math.random() < style.motifProb;
   const pattern = useMotif ? motif.map(n => n.dur.replace('r', '')) : rand(pool);
   const lastIdx = pattern.length - 1;
   let firstIdx = null;
@@ -656,35 +768,39 @@ function generateBarNotes(key, degree, nextDegree, quality, cfg, style, startMid
       continue;
     }
 
+    const cx = cxAt(slotBeat);
     const weakSlot = slotBeat % 1 !== 0;
     let chosen = null;
     let isPassing = false;
 
     if (slotBeat === 0) {
-      const cands = roots.length ? roots : chords.length ? chords : allNotes;
+      const cands = cx.roots.length ? cx.roots : cx.tones.length ? cx.tones : cx.allNotes;
       chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
-      firstIdx = allNotes.findIndex(n => n.midi === chosen.midi);
+      firstIdx = first.allNotes.findIndex(n => n.midi === chosen.midi);
     } else if (useMotif && i !== lastIdx && motif[i].scaleIdx !== undefined && firstIdx >= 0) {
       const target = firstIdx + motif[i].scaleIdx - motif[0].scaleIdx;
-      chosen = allNotes[Math.max(0, Math.min(allNotes.length - 1, target))];
-      isPassing = !ctSet.has(chosen.si);
-    } else if (slotBeat === STRONG_BEAT_THREE && chords.length) {
-      chosen = pickWeighted(chords, n =>
-        beatThreeWeight(n, rootSi, style, use7th) * motionWeight(n.midi, state, cfg));
+      chosen = first.allNotes[Math.max(0, Math.min(first.allNotes.length - 1, target))];
+      isPassing = !first.chord.pcs.has(chosen.midi % PITCH_CLASSES);
+    } else if (twoChords && slotBeat === HALF_BAR_BEATS) {
+      const cands = cx.roots.length ? cx.roots : cx.tones;
+      if (cands.length) chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
+    } else if (slotBeat === STRONG_BEAT_THREE && cx.tones.length) {
+      chosen = pickWeighted(cx.tones, n =>
+        beatThreeWeight(n, cx.chord, style) * motionWeight(n.midi, state, cfg));
     } else if (i === lastIdx && Math.random() < style.approachProb) {
-      const cands = approachCandidates(key, allNotes, nextDegree, state.prev, style, cfg);
+      const cands = approachCandidates(key, cx.allNotes, nextChord, state.prev, style, cfg);
       if (cands.length) chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
     }
 
     const onOffBeatInteger = !weakSlot && slotBeat !== 0 && slotBeat !== STRONG_BEAT_THREE;
     if (!chosen && onOffBeatInteger && state.prev !== null && Math.random() < style.octaveProb
-        && roots.some(n => n.midi === state.prev)) {
-      chosen = roots.find(n => Math.abs(n.midi - state.prev) === OCTAVE) || null;
+        && cx.roots.some(n => n.midi === state.prev)) {
+      chosen = cx.roots.find(n => Math.abs(n.midi - state.prev) === OCTAVE) || null;
     }
 
     if (!chosen && weakSlot && i !== lastIdx && !state.prevWasPassing && state.prev !== null
         && Math.random() < style.passingProb) {
-      const stepwise = passes.filter(n => {
+      const stepwise = cx.passes.filter(n => {
         const d = Math.abs(n.midi - state.prev);
         return d > 0 && d <= STEP_MAX;
       });
@@ -692,7 +808,7 @@ function generateBarNotes(key, degree, nextDegree, quality, cfg, style, startMid
     }
 
     if (!chosen) {
-      const cands = chords.length ? chords : allNotes;
+      const cands = cx.tones.length ? cx.tones : cx.allNotes;
       chosen = pickWeighted(cands, n => motionWeight(n.midi, state, cfg));
     }
 
@@ -703,7 +819,7 @@ function generateBarNotes(key, degree, nextDegree, quality, cfg, style, startMid
       streak: interval === 0 ? state.streak + 1 : 1,
       prevWasPassing: isPassing,
     };
-    const scaleIdx = allNotes.findIndex(n => n.midi === chosen.midi);
+    const scaleIdx = first.allNotes.findIndex(n => n.midi === chosen.midi);
     result.push({ vex: chosen.vex, dur, midi: chosen.midi, scaleIdx: scaleIdx >= 0 ? scaleIdx : undefined });
   }
   return result;
@@ -714,23 +830,49 @@ function lastMidiOf(notes, fallback) {
   return pitched.length ? pitched[pitched.length - 1].midi : fallback;
 }
 
-function generateExercise(levelNum, sessionLength) {
+// Closing whole note on the tonic, in the octave nearest the previous note
+function tonicWholeNote(key, tonicPc, prevMidi, cfg) {
+  const midis = [];
+  for (let m = cfg.minMidi; m <= cfg.maxMidi; m++) if (m % PITCH_CLASSES === tonicPc) midis.push(m);
+  const midi = !midis.length ? cfg.minMidi
+    : prevMidi === null ? midis[0]
+    : midis.reduce((best, m) => Math.abs(m - prevMidi) < Math.abs(best - prevMidi) ? m : best);
+  return [{ vex: spellNote(key, midi).vex, dur: 'w', midi }];
+}
+
+// opts: { sessionLength, tune (or null), rounds }
+function generateExercise(levelNum, opts) {
   const cfg   = LEVELS[levelNum - 1];
   const style = bassStyle(levelNum);
   const key   = rand(cfg.keys);
-  const prog  = rand(PROGRESSIONS);
+  const { tune } = opts;
+  const song  = tune ? transposeTune(tune, key, cfg.quality === '7th') : null;
+  const prog  = tune ? null : rand(PROGRESSIONS);
+  const formBars   = song ? song.bars.length : PROGRESSION_BARS;
+  const totalBars  = song ? formBars * opts.rounds : opts.sessionLength;
+  const tonicChord = song ? song.tonicChord : degreeChord(key, 1, cfg.quality);
+  const chordsAt   = i => song ? song.bars[i % formBars]
+                               : [degreeChord(key, prog.degrees[i % PROGRESSION_BARS], cfg.quality)];
+
   const bars = [], chords = [];
   let prevMidi = null;
-  for (let i = 0; i < sessionLength; i++) {
-    const deg     = prog.degrees[i % 4];
-    const nextDeg = prog.degrees[(i + 1) % 4];
-    chords.push(getChordName(key, deg, cfg.quality));
-    const motif = i > 0 && i < sessionLength - 1 ? bars[i - 1] : null;
-    const notes = generateBarNotes(key, deg, nextDeg, cfg.quality, cfg, style, prevMidi, motif);
+  for (let i = 0; i < totalBars; i++) {
+    const here = chordsAt(i);
+    const next = i + 1 < totalBars ? chordsAt(i + 1)[0] : tonicChord;
+    chords.push(here.map(c => c.name));
+    const motif = i > 0 && i < totalBars - 1 ? bars[i - 1] : null;
+    const notes = generateBarNotes(key, here, next, cfg, style, prevMidi, motif);
     bars.push(notes);
     prevMidi = lastMidiOf(notes, prevMidi);
   }
-  return { bars, chords, totalBars: sessionLength, key, prog, quality: cfg.quality };
+  bars.push(tonicWholeNote(key, tonicChord.rootPc, prevMidi, cfg));
+  chords.push([tonicChord.name]);
+
+  return {
+    bars, chords, totalBars: totalBars + 1, key,
+    head: song ? `${tune.name} · ${song.keyLabel}` : `${key} · ${prog.label}`,
+    formBars, rounds: song ? opts.rounds : 1,
+  };
 }
 
 // ── VexFlow rendering ──────────────────────────────────────────────────────
@@ -810,7 +952,34 @@ function renderHeader(key) {
 }
 
 // ── Home screen ────────────────────────────────────────────────────────────
+function selectedTune() {
+  return TUNE_LIST.find(t => t.id === progress.tune) || null;
+}
+
+function syncTuneUI() {
+  const tune = selectedTune();
+  document.getElementById('home-tune').value = tune ? tune.id : '';
+  document.getElementById('home-length-wrap').style.display = tune ? 'none' : '';
+  document.getElementById('home-rounds-wrap').style.display = tune ? '' : 'none';
+  document.querySelectorAll('#home-rounds-pills .pill').forEach(el =>
+    el.classList.toggle('sel', parseInt(el.dataset.v) === progress.rounds));
+}
+
 function buildHomeUI() {
+  // Tune picker
+  const select = document.getElementById('home-tune');
+  select.add(new Option('Standard progressions (random)', ''));
+  [...new Set(TUNE_LIST.map(t => t.group))].forEach(group => {
+    const og = document.createElement('optgroup');
+    og.label = group;
+    TUNE_LIST.filter(t => t.group === group).forEach(t => og.appendChild(new Option(t.name, t.id)));
+    select.appendChild(og);
+  });
+  select.onchange = () => { progress.tune = select.value; saveProgress(); syncTuneUI(); };
+  document.querySelectorAll('#home-rounds-pills .pill').forEach(el => {
+    el.onclick = () => { progress.rounds = parseInt(el.dataset.v); saveProgress(); syncTuneUI(); };
+  });
+
   // Session length pills
   document.querySelectorAll('#home-length-pills .pill').forEach(el => {
     el.onclick = () => {
@@ -867,6 +1036,8 @@ function showHomeScreen() {
     el.classList.toggle('sel', parseInt(el.dataset.v) === progress.sessionLength));
   document.querySelectorAll('#home-metro-pills .pill').forEach(el =>
     el.classList.toggle('sel', el.dataset.v === (progress.metro ? 'on' : 'off')));
+
+  syncTuneUI();
 
   // Sync values
   document.getElementById('home-level-num').textContent        = progress.level;
@@ -938,14 +1109,15 @@ function startExercise() {
 }
 
 function doStartExercise() {
-  const { bars, chords, totalBars, key, prog } =
-    generateExercise(progress.level, progress.sessionLength);
+  const { bars, chords, totalBars, key, head, formBars, rounds } = generateExercise(progress.level, {
+    sessionLength: progress.sessionLength, tune: selectedTune(), rounds: progress.rounds,
+  });
 
   // Canvas sizing
   const canvas = document.getElementById('notation-canvas');
   const dpr = window.devicePixelRatio || 1;
   const W   = canvas.parentElement.clientWidth - 32;
-  const H   = STAVE_H + 20;
+  const H   = STAVE_AREA_H + CHORD_ROW_H;
   canvas.width  = W * dpr; canvas.height = H * dpr;
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
 
@@ -965,20 +1137,14 @@ function doStartExercise() {
   ex = {
     bars, chords, totalBars,
     canvas, ctx: canvas.getContext('2d'), dpr, W, H,
-    nowLineX, barX, leadPx, headerCanvas,
+    nowLineX, barX, leadPx, headerCanvas, noteStartX,
     speed, bpm: progress.bpm, metro: progress.metro,
     startTime, bpmChangeTime: startTime, scrollAtChange: 0,
     ended: false, pauseScrollX: 0,
-    levelNum: progress.level, exKey: key, progLabel: prog.label,
+    levelNum: progress.level, head, formBars, rounds, round: 1,
   };
 
-  document.getElementById('ex-title').textContent =
-    `Level ${progress.level} · ${key} · ${prog.label} · ${progress.bpm} BPM`;
-
-  for (let i = 0; i < 4; i++) {
-    const el = document.getElementById(`cc${i}`);
-    el.textContent = chords[i] || ''; el.classList.remove('active');
-  }
+  document.getElementById('ex-title').textContent = exerciseTitle();
 
   document.getElementById('ex-bpm-disp').textContent = progress.bpm;
   document.getElementById('btn-bm5').onclick = () => changeBpm(-5);
@@ -1020,8 +1186,12 @@ function changeBpm(delta) {
   ex.speed = BAR_WIDTH * ex.bpm / 240;
   progress.bpm = ex.bpm; saveProgress();
   document.getElementById('ex-bpm-disp').textContent = ex.bpm;
-  document.getElementById('ex-title').textContent =
-    `Level ${ex.levelNum} · ${ex.exKey} · ${ex.progLabel} · ${ex.bpm} BPM`;
+  document.getElementById('ex-title').textContent = exerciseTitle();
+}
+
+function exerciseTitle() {
+  const round = ex.rounds > 1 ? ` · Round ${ex.round} / ${ex.rounds}` : '';
+  return `Level ${ex.levelNum} · ${ex.head}${round} · ${ex.bpm} BPM`;
 }
 
 function toggleMute() {
@@ -1076,11 +1246,45 @@ function clickAt(t) {
 }
 
 // ── Animation loop ─────────────────────────────────────────────────────────
+// Chord names scroll with the bars: a bar's chord starts under its first beat, and the
+// second chord of a two-chord bar under beat 3.
+function drawChordRow(ctx, scrollX, currentBar, barProgress) {
+  const { W, barX, totalBars, leadPx, noteStartX, nowLineX, chords } = ex;
+  const top = STAVE_AREA_H;
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(0, top, W, CHORD_ROW_H);
+  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(0, top + 0.5); ctx.lineTo(W, top + 0.5); ctx.stroke();
+
+  ctx.font = CHORD_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (let n = 0; n < totalBars; n++) {
+    const barX0 = barX[n] - scrollX + leadPx + noteStartX;
+    if (barX0 + BAR_WIDTH < 0 || barX0 > W) continue;
+    const names  = chords[n];
+    const span   = BAR_WIDTH / names.length;
+    const active = n === currentBar ? Math.min(names.length - 1, Math.floor(barProgress * names.length)) : -1;
+    names.forEach((name, i) => {
+      const x = barX0 + i * span;
+      if (i === active) {
+        ctx.fillStyle = '#21262d';
+        ctx.fillRect(x, top + 1, span, CHORD_ROW_H - 1);
+      }
+      ctx.strokeStyle = '#30363d';
+      ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, top); ctx.lineTo(Math.round(x) + 0.5, top + CHORD_ROW_H); ctx.stroke();
+      ctx.fillStyle = i === active ? '#58a6ff' : '#8b949e';
+      // Once a chord's start has scrolled under the clef, keep its name in view until its span ends
+      const room  = x + span - CHORD_PAD - ctx.measureText(name).width;
+      const textX = Math.min(Math.max(x + CHORD_PAD, HEADER_W + CHORD_PAD), room);
+      ctx.fillText(name, Math.max(textX, x + CHORD_PAD), top + CHORD_ROW_H / 2);
+    });
+  }
+}
+
 function drawFrame() {
   if (!ex || ex.ended) return;
 
   const scrollX = computeScrollX();
-  const { ctx, dpr, W, H, nowLineX, barX, totalBars, leadPx, chords } = ex;
+  const { ctx, dpr, W, H, nowLineX, barX, totalBars, leadPx, noteStartX } = ex;
 
   // Auto-end: last bar has fully scrolled past the now-line (+1 bar grace)
   const lastEnd   = barX[totalBars - 1] + BAR_WIDTH;
@@ -1095,8 +1299,16 @@ function drawFrame() {
   ctx.fillStyle = '#161b22';
   ctx.fillRect(0, 0, W, H);
 
+  // Bar being played: the last one whose first beat has reached the now-line
+  const beatOneScroll = n => barX[n] + leadPx + noteStartX - nowLineX;
+  let currentBar = -1;
+  for (let n = totalBars - 1; n >= 0; n--) {
+    if (scrollX >= beatOneScroll(n)) { currentBar = n; break; }
+  }
+  const barProgress = currentBar >= 0 ? (scrollX - beatOneScroll(currentBar)) / BAR_WIDTH : 0;
+
   // Draw visible bars
-  const yOff = Math.round((H - STAVE_H) / 2);
+  const yOff = Math.round((STAVE_AREA_H - STAVE_H) / 2);
   for (let n = 0; n < totalBars; n++) {
     const sx = barX[n] - scrollX + leadPx;
     if (sx + BAR_WIDTH < 0 || sx > W) continue;
@@ -1104,6 +1316,8 @@ function drawFrame() {
       0, 0, offBars[n].canvas.width, offBars[n].canvas.height,
       Math.round(sx), yOff, BAR_WIDTH, STAVE_H);
   }
+
+  drawChordRow(ctx, scrollX, currentBar, barProgress);
 
   // Fixed header overlay
   ctx.fillStyle = '#161b22';
@@ -1125,7 +1339,7 @@ function drawFrame() {
   if (elapsed < leadDuration && elapsed >= 0) {
     ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('count in…', nowLineX, H / 2);
+    ctx.fillText('count in…', nowLineX, STAVE_AREA_H / 2);
   }
 
   // Paused overlay
@@ -1139,19 +1353,14 @@ function drawFrame() {
 
   ctx.restore();
 
-  // Chord strip
-  let currentBar = -1;
-  for (let n = totalBars - 1; n >= 0; n--) {
-    if (scrollX >= barX[n] + leadPx - nowLineX) { currentBar = n; break; }
+  // Round counter
+  if (ex.rounds > 1 && currentBar >= 0) {
+    const round = Math.min(ex.rounds, Math.floor(currentBar / ex.formBars) + 1);
+    if (round !== ex.round) {
+      ex.round = round;
+      document.getElementById('ex-title').textContent = exerciseTitle();
+    }
   }
-  const cycleStart = currentBar >= 0 ? Math.floor(currentBar / 4) * 4 : 0;
-  for (let i = 0; i < 4; i++) {
-    const idx = cycleStart + i;
-    const el  = document.getElementById(`cc${i}`);
-    el.textContent = idx < totalBars ? chords[idx] : (chords[i % chords.length] || '');
-    el.classList.toggle('active', currentBar >= 0 && (currentBar % 4) === i);
-  }
-
   // Beat dot
   const secPerBeat = 60 / ex.bpm;
   const sinceStart = audioCtx.currentTime - ex.startTime;
@@ -1183,15 +1392,14 @@ function endExercise() {
   if (schedTmr) { clearTimeout(schedTmr); schedTmr = null; }
 
   const savedLevelNum  = ex.levelNum;
-  const savedKey       = ex.exKey;
-  const savedProgLabel = ex.progLabel;
+  const savedHead      = ex.head;
   const savedBpm       = ex.bpm;
   ex = null;
 
   document.getElementById('screen-exercise').style.display = 'none';
   document.getElementById('screen-result').style.display   = 'block';
   document.getElementById('result-summary').textContent =
-    `Level ${savedLevelNum} · ${savedKey} · ${savedProgLabel} · ${savedBpm} BPM`;
+    `Level ${savedLevelNum} · ${savedHead} · ${savedBpm} BPM`;
 
   // Reset to rating phase
   document.getElementById('result-rate').style.display  = 'block';
